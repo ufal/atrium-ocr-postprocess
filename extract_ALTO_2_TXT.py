@@ -34,36 +34,11 @@ from tqdm import tqdm
 import alto_tools
 import document_hook
 from atrium_paradata import ParadataLogger
+from text_util import join_hyphenated_lines
 
 _SCRIPT_NAME = "extract_alto2txt"
 
 CONFIG_PATH = os.getenv("LANGID_CONFIG", "setup/config.txt")
-
-# Common hyphen variations found in OCR/typesetting at a line break.
-HYPHEN_VARIATIONS = ("-", "\xad", "\u2013", "\u2014")
-
-
-def _dehyphenate(text: str) -> str:
-    """Join words split by a trailing hyphen at a line break into their full form.
-
-    A line whose last non-space character is one of HYPHEN_VARIATIONS is merged
-    with the following line: the hyphen is dropped and the two fragments are
-    concatenated with no space. Lines without a trailing hyphen keep their break.
-    """
-    raw_lines = text.splitlines()
-    out_lines: list[str] = []
-    carry = ""
-    for line in raw_lines:
-        stripped = line.rstrip()
-        if stripped and stripped[-1] in HYPHEN_VARIATIONS:
-            # Drop the hyphen and hold the fragment to fuse with the next line.
-            carry += stripped[:-1]
-            continue
-        out_lines.append(carry + line)
-        carry = ""
-    if carry:
-        out_lines.append(carry)
-    return "\n".join(out_lines).strip() + "\n"
 
 
 def _load_extract_config(config_path: str = CONFIG_PATH) -> dict:
@@ -116,7 +91,8 @@ def extract_single_page(args: tuple) -> bool:
         return False
 
     # (#1) Persist the result — previously the output was discarded.
-    page_text = _dehyphenate(extracted or "")
+    # The service's reading_order=alto joins them the same way (atrium-project#72).
+    page_text = join_hyphenated_lines(extracted or "")
     try:
         document_hook.write_text_if_changed(txt_path, page_text)  # unchanged text keeps its time (resume)
     except OSError:
@@ -161,33 +137,28 @@ def main(argv=None) -> None:
         print("No pages to extract.")
         return
 
-    page_alto_dir = Path(tasks[-1][2]).parent
-
     _logger = ParadataLogger(
         program="ocr-postprocess",
         config={
             "script": "extract_ALTO_2_TXT",
             "method": "alto-tools",
-            "input_csv": str(input_csv),
-            "input_dir": str(page_alto_dir),
-            "output_dir": str(OUTPUT_TEXT_DIR),
             "n_workers": MAX_WORKERS,
         },
         paradata_dir="paradata",
         output_types=["txt"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
-    # alto_tools is already seeded as an "always" component, so its Apache-2.0
-    # license is recorded automatically; FastText (CC BY-NC 4.0, also "always")
-    # keeps the effective license at the project baseline. No explicit
-    # log_component call is needed for the alto-tools method.
+    # alto_tools and FastText are "always" components in setup/para_config.txt, so the
+    # paradata list them with their terms (Apache-2.0, CC BY-NC 4.0) without an
+    # explicit log_component call for the alto-tools method.
+    # The reading order shaped the text: a parameter, under the service's key and value (/process).
+    _logger.set_parameter("reading_order", "alto")
     _total_inputs = len(tasks)
 
     # (#2) Always finalize, and record per-file successes/skips.
     _doc_cfg = configparser.ConfigParser()
     _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
     _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
-    _doc_paradata_ref = document_hook.paradata_ref_for(_logger)
 
     try:
         print(f"Extracting with {MAX_WORKERS} workers...")
@@ -202,22 +173,26 @@ def main(argv=None) -> None:
                 _logger.log_success("txt")
             else:
                 _logger.log_skip(t[2], "alto-tools extraction failed")
+        done = [t for t, r in zip(tasks, results, strict=True) if r]
+        document_hook.name_files(
+            _logger,
+            [input_csv, *(t[2] for t in done)],
+            [document_hook.page_text_file(OUTPUT_TEXT_DIR, t[0], t[1]) for t in done],
+        )
 
         # (atrium-llm-enrich#13) pages[].ocr + content are field-/block-owned here;
         # read the just-written .txt files back per document rather than keeping
         # text in memory across the process pool boundary.
+        # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
+        _logger.set_parameter("ocr_engine", "alto-tools")
         for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
-            pages, content = document_hook.pages_and_content_from_text(
-                OUTPUT_TEXT_DIR, doc_id, page_ids, engine="alto-tools"
-            )
+            pages, content = document_hook.pages_and_content_from_text(OUTPUT_TEXT_DIR, doc_id, page_ids)
             document_hook.write_document_block(
                 _document_json_dir,
                 doc_id,
-                _logger.run_id,
-                _doc_paradata_ref,
-                run_uuid=_logger.run_uuid,
                 merge_blocks={"pages": pages} if pages else None,
                 set_blocks={"content": content} if pages else None,
+                logger=_logger,
             )
         print("Done.")
     finally:

@@ -1,33 +1,64 @@
 # Usage
 
-How to run ocr-postprocess from a checkout: the batch pipeline, stage by stage, and where the service fits.
-For the service itself (the published image, its endpoints, errors and limits) read
-[service/README.md](../service/README.md). Every output column is listed in
-[the output reference](reference/outputs.md); every setting in [configuration](configuration.md).
+How to run ocr-postprocess from a checkout: building a record from docproc and scoring records, the path the
+AMČR pilot uses, and the batch pipeline for research collections, stage by stage. For the service itself (the
+published image, its endpoints, errors and limits) read [service/README.md](../service/README.md). Every output
+column is listed in [the output reference](reference/outputs.md); every setting in
+[configuration](configuration.md).
 
-## Setup
+On this page: [Set up the environment](#set-up-the-environment) ·
+[Build the record from docproc](#build-the-record-from-docproc-build_recordpy) ·
+[Score an existing record](#score-an-existing-record-score_recordpy) ·
+[Run the whole pipeline](#run-the-whole-pipeline) ·
+[Step 1: split documents into pages](#step-1-split-documents-into-pages) ·
+[Step 2: build the page statistics](#step-2-build-the-page-statistics) ·
+[Step 3: extract the text](#step-3-extract-the-text) · [Step 4.1: classify lines](#step-41-classify-lines) ·
+[Step 4.2: aggregate page statistics](#step-42-aggregate-page-statistics) ·
+[A file that cannot be read](#a-file-that-cannot-be-read) ·
+[Call the service instead](#call-the-service-instead) ·
+[The command line and the service](#the-command-line-and-the-service) ·
+[Ask a decision model about lines](#ask-a-decision-model-about-lines-toolsdecide_linespy)
 
-1.  Create and activate a new **virtual environment** in the project directory.
-2.  Install the required Python packages:
+## Set up the environment
+
+1. Create and activate a virtual environment with Python 3.11, the version of the images and the CI:
     ```bash
+    python3.11 -m venv .venv && . .venv/bin/activate
+    ```
+2. Install the required Python packages. On a machine without a GPU, install torch from its CPU index first, as
+   the images do; it is much smaller:
+    ```bash
+    pip install torch --index-url https://download.pytorch.org/whl/cpu      # optional, CPU only
     pip install -r setup/requirements.txt
     ```
-3. Download the FastText model for language identification, at the revision the Docker image pins:
+3. Download the FastText model for language identification, at the revision the Docker image pins, into
+   `models/`, and link it where the batch stages look for it:
     ```bash
-    wget "https://huggingface.co/facebook/fasttext-language-identification/resolve/3af127d4124fc58b75666f3594bb5143b9757e78/model.bin" -O lid.176.bin
-    echo "8ded5749a2ad79ae9ab7c9190c7c8b97ff20d54ad8b9527ffa50107238fc7f6a  lid.176.bin" | sha256sum -c -
+    mkdir -p models
+    wget "https://huggingface.co/facebook/fasttext-language-identification/resolve/3af127d4124fc58b75666f3594bb5143b9757e78/model.bin" -O models/lid.176.bin
+    echo "8ded5749a2ad79ae9ab7c9190c7c8b97ff20d54ad8b9527ffa50107238fc7f6a  models/lid.176.bin" | sha256sum -c -
+    ln -s models/lid.176.bin lid.176.bin
     ```
-    The file is the Hub's `model.bin` — the NLLB fastText language-ID model, 1.18 GB, CC BY-NC 4.0 —
-    saved under the name the pipeline's config expects (`FASTTEXT_MODEL = lid.176.bin`); it is not the
-    126 MB fastText `lid.176.bin`. The Docker image fetches the same file pinned to a Hub revision and
-    checked against its SHA-256 (the `FASTTEXT_REVISION` / `FASTTEXT_SHA256` build args in the
-    [Dockerfile](../Dockerfile)).
-4. Copy the `v3` folder from the `layoutreader` repository to the project directory for the LR-based text extraction method:
+    The file is the Hub's `model.bin`: the NLLB fastText language-identification model, 1.18 GB, CC BY-NC 4.0.
+    It is saved under the name the code expects; it is not the 126 MB fastText `lid.176.bin`. `build_record.py`,
+    `score_record.py` and the service read `$MODEL_DIR/lid.176.bin` (`MODEL_DIR` defaults to `models/` in the
+    checkout); the batch classification reads `[CLASSIFY] FASTTEXT_MODEL` (`lid.176.bin`, from the folder it runs
+    in). The image does the same, with the file checked against its size and SHA-256 (the `FASTTEXT_REVISION` and
+    `FASTTEXT_SHA256` build arguments in the [Dockerfile](../Dockerfile)).
+4. For the LayoutReader reading order only (the batch's default extraction method, and `/process` on ALTO), get
+   LayoutReader's `v3` scripts at the commit the image pins:
     ```bash
-    git clone https://github.com/ppaanngggg/layoutreader.git
-    cp -r layoutreader/v3/ ./
-    rm -rf layoutreader/
+    git init _layoutreader && cd _layoutreader
+    git remote add origin https://github.com/FreeOCR-AI/layoutreader.git
+    git sparse-checkout set v3
+    git fetch --depth 1 origin 3b46ee82cd02dcea94ee4064152e5f4de91e205e && git checkout FETCH_HEAD
+    cd .. && mv _layoutreader/v3 ./ && rm -rf _layoutreader
     ```
+    Building and scoring records need neither these scripts nor the LayoutReader model.
+
+The perplexity model, Qwen2.5-0.5B, and the LayoutReader model (`hantian/layoutreader`) are downloaded from the
+Hugging Face Hub the first time they are used, into the Hugging Face cache (`HF_HOME`). `models/`, `v3/` and
+`lid.176.bin` are ignored by git.
 
 > [!NOTE]
 > **Docker on Linux: run as yourself.** The published images are `ghcr.io/ufal/atrium-ocr-postprocess:<version>`
@@ -35,26 +66,104 @@ For the service itself (the published image, its endpoints, errors and limits) r
 > without its leading `v`. `./data` is part of the clone and belongs to you, while the images run as uid 10001 by
 > default: `docker-compose.yml` runs the services as `user: "${ATRIUM_UID:-10001}:0"`, so put your uid in `.env`
 > once — `echo "ATRIUM_UID=$(id -u)" >> .env`. With `docker run`, pass `--user "$(id -u):0"`. Docker Desktop
-> (macOS, Windows) needs neither. (atrium-project#69)
+> (macOS, Windows) needs neither.
+
+The batch image passes its arguments to `run_pipeline.py` (`docker run IMAGE --config /data/config.txt`). Its entry
+point, `container_entrypoint.py`, names `run_pipeline.py` by its absolute path. A first argument that names a shell
+or Python runs that program instead (`docker run IMAGE /bin/sh job.sh`), so a job script can run in the image. Only
+those interpreters run. The pipeline starts its stages by name from `/app`, the image's `WORKDIR`, so a job script
+that runs it changes there first.
 
 > [!NOTE]
-> There is no `alto-tools` install step any more. The statistics and text-extraction code paths this
-> pipeline used are **vendored** in [alto_tools.py](../alto_tools.py) — see [Vendored code](development.md#vendored-code).
+> `alto-tools` needs no install step. The statistics and text-extraction code paths this
+> pipeline uses are **vendored** in [alto_tools.py](../alto_tools.py) — see [Vendored code](development.md#vendored-code).
 
+## Build the record from docproc: `build_record.py`
 
-## Running the whole pipeline
+In the AMČR pipeline this tool builds the record from the stored docproc (`atr/docproc-json`): the ATR's for a
+scanned document, digital-convert's for a born-digital one, and both for a mixed document. `build_record.py` is the
+command line of `POST /build_record`. The examples read the sample docprocs in `tests/fixtures/docproc/` and write
+into `out/`:
+
+```bash
+python3 build_record.py tests/fixtures/docproc/scan.atr.docproc.json --doc-id CTX000000001 \
+    --out-dir out --paradata-dir out/paradata
+python3 build_record.py tests/fixtures/docproc/rich.digital-convert.docproc.json --doc-id CTX000000002 \
+    --out-dir out --paradata-dir out/paradata
+python3 build_record.py tests/fixtures/docproc/mixed.atr.docproc.json \
+    --text-layer-docproc tests/fixtures/docproc/mixed.digital-convert.docproc.json \
+    --doc-id CTX000000003 --out-dir out --paradata-dir out/paradata          # a mixed document
+```
+
+With AMČR's seed instead of `--doc-id` (`--seed seed.json`: `doc_id`, `source.sha512`, `filename`, `media_type`), the
+record carries the identity of the original. The record holds `source` (the seed's identity, `origin`,
+`page_count`, `language`), a `pages[]` row for every page of the original (`content_status`, the canvas), `lines[]`
+from 1 per page in docproc's reading order (each with its `block`, `text_source` and `bbox_precision`) and
+`content.text`. Every line and page is then scored with the models of `score_record.py`, and the document passes
+run over the whole record, as in the batch pipeline.
+
+**A mixed document.** When digital-convert found pages that need the ATR, the whole document went through the ATR,
+and the ATR's docproc is the stored one; digital-convert's docproc comes beside it with `--text-layer-docproc`. The
+record keeps the text layer's exact lines on the pages digital-convert could read (`text_source: text-layer`), each
+linked to the ATR block that holds it. It takes the ATR's lines on the pages the ATR was asked to read, the forced
+pages, and in ATR blocks no kept line falls into, such as a figure's text (`text_source: atr`). The order is the
+ATR's. Its `source.origin` is `digital` while any text-layer line is kept. The paradata name digital-convert's
+docproc by its SHA-512 as not stored, and the forced pages as the parameter `atr_pages`
+([docproc_merge.py](../docproc_merge.py)).
+
+**A build fails as a whole.** A docproc it cannot read completely fails the build: a page neither listed nor routed
+`empty`, a block whose text could not be read, digital-convert's docproc with pages that need the ATR sent alone,
+two docprocs that do not describe the same pages or the same page sizes, and seed page rows the original does not
+have. Then nothing is written, the exit status is 1, and the run's paradata (`--paradata-dir`, default `paradata/`
+in the folder it runs in) say `action_status: failed`. An input file that cannot be opened, or a seed that is not
+JSON, is exit status 2, before any paradata are written. What docproc gives and how it is read:
+[service/README.md](../service/README.md#building-the-record-post-build_record).
+
+`--no-score` builds the record without scoring its lines, to inspect what docproc gives; the pipeline scores every
+line.
+
+## Score an existing record: `score_record.py`
+
+A record to score again, or one built with `--no-score`, is scored by `score_record.py`, the command line of
+`POST /score_record`. Both run [record_scoring.py](../record_scoring.py):
+
+```bash
+python3 score_record.py out/CTX000000001.document.json --paradata-dir out/paradata      # in place
+python3 score_record.py out/ --out-dir scored/ --scores --paradata-dir out/paradata      # a folder; scored copies and their answers
+python3 score_record.py out/CTX000000001.document.json --pages 1 --paradata-dir out/paradata   # only these pages, by the record's own keys
+```
+
+Each line with text is scored as it is, not re-read, split or reordered, whatever its text source, and the document
+passes run over the record's lines. The record gets `lines[].categ`, `quality_score` and `lang`, and
+`pages[].quality_score` and `quality_band`, on the rows it already has; an empty page gets no page score. `--scores`
+also writes `<doc>.scores.json`: the endpoint's answer without the record (`cleaned_lines`, `pages`,
+`limits_applied`). The run's paradata go to `--paradata-dir` (default `paradata/`) and name the record read and
+written by SHA-512; the record file is byte for byte the one they name.
+
+The models are the service's, without LayoutReader; `GPT2_MODEL_NAME` picks the perplexity model. The service's
+`MAX_PAGES` and `MAX_LINES_PER_PAGE` do not apply. Exit status: 0 when every record was scored. It is 1 when one was
+not (a file that is not a record, a page key it lacks); the others are still scored. It is 2 for a path that does not
+exist, or a folder without records.
+
+## Run the whole pipeline
+
+The batch pipeline reads folders of OCR output and text-bearing files, for research collections and for measuring
+the categories. It is not the AMČR pilot's path, which builds each record from docproc: a batch run goes on past a
+file it cannot read ([A file that cannot be read](#a-file-that-cannot-be-read)). The examples read the samples in
+`data_samples/` and, with the shipped `setup/config.txt`, write their outputs there too; copy the config and point
+its folders elsewhere (`--config`) to keep the committed samples as they are.
 
 The [run_pipeline.py](../run_pipeline.py) orchestrator runs every stage sequentially
-(**split → statistics → text extraction → classification → aggregation**) and, at the end,
-**merges all per-stage paradata** logs into a single run summary describing every stage, the
-intermediate file formats produced, and the **effective end-to-end output license** (see
+(**split → statistics → text extraction → classification → aggregation**). At the end it
+**merges all per-stage paradata** logs into a single run summary. The summary describes every stage, the
+intermediate file formats produced, and the components every stage used, with their licences (see
 [Paradata logging](reference/paradata.md)).
 
 ```bash
 python3 run_pipeline.py                      # all settings from config.txt
 python3 run_pipeline.py --method glm         # override just the extraction backend
-python3 run_pipeline.py --method json-keys --input-dir data_samples/JSON   # generic OCR JSON (#31)
-python3 run_pipeline.py --method text-lines  # PDF/DOCX/TXT/... from [PIPELINE].INPUT_DIR_TEXT (#31)
+python3 run_pipeline.py --method json-keys --input-dir data_samples/JSON   # generic OCR JSON
+python3 run_pipeline.py --method text-lines  # PDF/DOCX/TXT/... from [PIPELINE].INPUT_DIR_TEXT
 python3 run_pipeline.py --skip-split         # PAGE_ALTO already populated
 python3 run_pipeline.py --dry-run            # print the resolved plan, run nothing
 ```
@@ -65,28 +174,26 @@ python3 run_pipeline.py --dry-run            # print the resolved plan, run noth
 or the `LANGID_CONFIG` environment variable.
 * **Extraction method:** `[PIPELINE] METHOD` selects the **Step 3** backend —
 `alto-tools`, `layoutreader` (**default**), or `glm` for ALTO XML; `json-keys` for generic OCR
-JSON; `text-lines` for every other text-bearing format (#31). The method also selects the
-Step 1/2 scripts for its input format. The choice flows through to the merged license: a
-LayoutReader run resolves to **CC BY-NC-SA 4.0**, an alto-tools run to
-**CC BY-NC 4.0**.
-* **`--input-csv`:** the page statistics CSV. Step 2 writes it, and Steps 3 and 4 read it — every
-extractor and `classify_TEXT.py` take `--input-csv` (#31 Phase 5; the flag used to reach Step 2
-only). Without the flag the ALTO/JSON methods read `[EXTRACT].INPUT_CSV` / `[CLASSIFY].INPUT_CSV`
-as before, and `text-lines` uses its own CSV, `[EXTRACT].INPUT_CSV_TEXT`
-(`data_samples/text_stats.csv`), which the orchestrator passes to Steps 3 and 4 — so a text-lines
-run no longer overwrites the ALTO methods' `data_samples/test_alto_stats.csv`.
-* **text-lines extras (#31):** without `--input-dir` it reads `[PIPELINE].INPUT_DIR_TEXT`
+JSON; `text-lines` for every other text-bearing format. The method also selects the
+Step 1/2 scripts for its input format. The choice shows in the merged component list: a
+LayoutReader run lists LayoutLMv3 (**CC BY-NC-SA 4.0**) besides the FastText weights
+(**CC BY-NC 4.0**) every run lists.
+* **`--input-csv`:** the page statistics CSV. Step 2 writes it, and Steps 3 and 4 read it: every
+extractor and `classify_TEXT.py` take `--input-csv`. Without the flag the ALTO and JSON methods read
+`[EXTRACT].INPUT_CSV` and `[CLASSIFY].INPUT_CSV`. The `text-lines` method uses its own CSV,
+`[EXTRACT].INPUT_CSV_TEXT` (`data_samples/text_stats.csv`), which the orchestrator passes to Steps 3 and 4, so a
+text-lines run does not overwrite the ALTO methods' `data_samples/test_alto_stats.csv`.
+* **text-lines extras:** without `--input-dir` it reads `[PIPELINE].INPUT_DIR_TEXT`
 (`data_samples/TEXT`); `--strict` / `--no-strict` reach `text_split.py` and
 `extract_TEXT_2_TXT.py` (a strict failure stops the pipeline); `--source-origin ocr:<engine>`
 reaches the split stage of every method.
-* **Output:** a merged `<YYMMDD-HHmmss>_pipeline-run.json` in the [paradata](../paradata)
+* **Output:** a merged `<YYMMDD-HHmmss>_pipeline-run.json` in the `paradata/`
 directory, alongside the individual per-stage logs.
 
 > [!NOTE]
 > Every stage — Step 1 (`page_split.py` / `text_split.py`) included — writes its own paradata
 > log, so a full run merges **five** logged stages, and the dry-run tags all five `[paradata]`.
-> The merged license is re-derived from the **union** of components used across all stages, so
-> the end-to-end most-restrictive rule holds.
+> The merged component list is the **union** of the components used across all stages.
 
 > [!TIP]
 > Prefer to inspect or re-run a single stage? The individual scripts below remain fully usable on
@@ -115,8 +222,8 @@ Each page-specific file retains the header from its original source document.
 > the ATRIUM ABBYY exports use — v4, BnF), and each page file keeps it. A `.xml` whose root is not a
 > namespaced `<alto>` (PAGE XML, TEI, namespace-less ALTO) is skipped with its root named; the
 > [text-lines method](#any-other-text-bearing-input) reads those. A re-split
-> replaces a document's page files: pages the input no longer yields are removed, also when the
-> input now fails. Tesseract numbers its ALTO pages from 0 (`PHYSICAL_IMG_NR="0"`), so its page
+> replaces a document's page files: pages the input does not yield are removed, also when the
+> input fails. Tesseract numbers its ALTO pages from 0 (`PHYSICAL_IMG_NR="0"`), so its page
 > files are `<doc>-0.alto.xml`, `<doc>-1.alto.xml`, …
 
 Example of the output directory with divided per-page XML files: [PAGE_ALTO](../data_samples/PAGE_ALTO) .
@@ -134,11 +241,11 @@ PAGE_ALTO/
 
 ### Generic JSON input
 
-Real OCR/Doc-AI engines don't agree on how they represent multi-page documents, so the JSON
-path is detected heuristically rather than assuming one vendor's schema: a nested page-list
-container (e.g. Azure Document Intelligence's/docTR's `pages` array), a flat element list
-tagged with a per-item page field (e.g. AWS Textract), or — when neither pattern is found —
-today's single-page-per-file default (e.g. pero-ocr, OCR.space).
+Real OCR/Doc-AI engines don't agree on how they represent multi-page documents. The JSON
+path is therefore detected heuristically, without assuming one vendor's schema. It looks for a nested page-list
+container (e.g. Azure Document Intelligence's/docTR's `pages` array) or a flat element list
+tagged with a per-item page field (e.g. AWS Textract). When neither pattern is found, each file is
+one page (e.g. pero-ocr, OCR.space).
 
 * **Input:** `../JSON/` (input directory with generic JSON OCR-engine documents)
 * **Output:** `../PAGE_JSON/` (output directory with JSON files split into pages)
@@ -201,8 +308,8 @@ A re-run never leaves stale pages of a document that now fails, and a page direc
 replaced when it holds nothing but that document's page files. DOCX/ODT footnotes end the page
 that cites them (`[TEXT_INGEST].NOTES`). All caps live in `[TEXT_INGEST]` in
 [config.txt](../setup/config.txt) ; each can also be set as the environment variable
-`ATRIUM_TEXT_INGEST_<KEY>`, which wins over the file (atrium-project#53; the full list is
-[service/README.md § Limits](../service/README.md#limits)).
+`ATRIUM_TEXT_INGEST_<KEY>`, which wins over the file (the full list is
+[the runbook's limits](../service/README.md#limits)).
 
 ```
 PAGE_TEXT/
@@ -218,46 +325,32 @@ PAGE_TEXT/
 
 This is the pipeline's **first** stage to see the original file, so when
 `[DOCUMENT].JSON_DIR` is configured it is also the first writer of the record's `source`
-block (`sha256`, `filename`, `media_type`, `page_count`, `origin`). `source` is
-immutable — first writer wins — and since the `atrium_document` §1a hardening its
-`origin` is what **authorises** this repo to write the positional blocks
-(`pages`/`content`/`lines`/`tables`), so that no document can end up with half an
-OCR-derived plane and half a digital-born one. A value that matches no known originator
-prefix silently switches that check off, which is why the resolution is verified and a
-mismatch warns.
+block (`sha512`, `filename`, `media_type`, `page_count`, `origin`). `source` is
+immutable: the first writer wins. The record holds the origin as `digital`, `atr` or `legacy`, and each line gets the matching `text_source` (`text-layer`,
+`atr`, `legacy`). The tables below give the input's own spelling, which `document_hook.record_origin()` maps:
+`digital-born-*` is `digital`, `ocr:`/`vlm:` is `atr`, `ABBYY-ALTO` is `legacy`. A value that matches no known
+prefix leaves the record without an origin, so it warns.
 
 | Input    | Default `origin` | Meaning                                                                                          |
 |----------|------------------|--------------------------------------------------------------------------------------------------|
 | ALTO XML | `ABBYY-ALTO`     | ALTO from the ABBYY toolchain the extractors already assume (see `extract_LytRdr_ALTO_2_TXT.py`) |
 | JSON     | `ocr:generic`    | Generic OCR/Doc-AI export whose specific engine the file does not name                           |
 
-For `text_split.py` (#31) the default is **truthful per format**. The OCR outputs are
-`ABBYY-ALTO` (ALTO), `ocr:page-xml`, `ocr:hocr` — for an ALTO or hOCR file that names its engine
-in its header, that engine instead (`ocr:tesseract`, `ocr:pero`, `ocr:kraken`, `ocr:transkribus`,
-`ocr:ocrd`, …; #31 Phase 5) —, `ocr:abbyy-finereader`, `ocr:djvu`,
-`ocr:tesseract`, `ocr:pdf-text-layer` (a PDF whose text is an invisible OCR layer under the page
-image) and `ocr:generic` (TXT, Markdown, CSV/TSV, JSON/JSONL, TEI, XML, subtitles); a ZIP bundle
-takes its members' origin. Born-digital documents are `digital-born-<kind>` (DOCX, ODT/ODS/ODP,
-XLSX, PPTX, EPUB, RTF, plain HTML, e-mail, a PDF with visible text). A born-digital record is
-originated by [`digital-convert`](https://github.com/ufal/atrium-digital-convert), so this repo then writes **only** `source` into
-it: `document_hook` holds back the `pages`/`content`/`lines` blocks of every stage
-(`atrium_document` §1a), except for the pages digital-convert flags `needs_ocr`. Those pages'
-rows are written page by page, their lines replaced by this repo's, and every other page is left
-alone (the OCR hand-off, atrium-digital-convert#4 W4;
-[service/README.md](../service/README.md#merging-an-ocrd-page-into-a-born-digital-record-w4)). The CSV
-outputs of the run are produced either way. `--source-origin ocr:<engine>` overrides the default when the
-files are known OCR output.
+For `text_split.py` the default is **truthful per format**. The OCR outputs are `ABBYY-ALTO` (ALTO), `ocr:page-xml`,
+`ocr:hocr`, `ocr:abbyy-finereader`, `ocr:djvu`, `ocr:tesseract`, `ocr:pdf-text-layer` (a PDF whose text is an
+invisible OCR layer under the page image) and `ocr:generic` (TXT, Markdown, CSV/TSV, JSON/JSONL, TEI, XML,
+subtitles). An ALTO or hOCR file that names its engine in its header gets that engine instead (`ocr:tesseract`,
+`ocr:pero`, `ocr:kraken`, `ocr:transkribus`, `ocr:ocrd`, …). A ZIP bundle takes its members' origin. Born-digital
+documents are `digital-born-<kind>` (DOCX, ODT/ODS/ODP,
+XLSX, PPTX, EPUB, RTF, plain HTML, e-mail, a PDF with visible text). This tool writes the positional blocks of every
+record it builds, born-digital ones included. In the AMČR pipeline the record is built from docproc instead
+([`build_record.py`](#build-the-record-from-docproc-build_recordpy)). `--source-origin ocr:<engine>` overrides the
+default when the files are known OCR output, and `[DOCUMENT].SOURCE_ORIGIN_BY_KIND` does so per kind:
+`xlsx = ocr:generic, pptx = ocr:generic`. For text-lines the precedence is CLI flag > env var >
+`SOURCE_ORIGIN_BY_KIND` > `SOURCE_ORIGIN` > per-format default
+([provenance in the input reference](text_inputs.md#6-provenance-sourceorigin)).
 
-digital-convert reads PDF, DOCX and, since its v1.1.0-beta, ODT, ODS, XLSX and RTF (with this repository's
-`text_formats.py`), so born-digital records of the other kinds (PPTX, ODP, EPUB, HTML, e-mail) keep `source`
-only. The lines digital-convert does write can be scored on its record by `POST /score_record`
-([service/README.md](../service/README.md#scoring-a-record-post-score_record)). When files of such a kind really are OCR or transcription exports, say so per kind:
-`[DOCUMENT].SOURCE_ORIGIN_BY_KIND = xlsx = ocr:generic, pptx = ocr:generic`. For text-lines the
-precedence is CLI flag > env var > `SOURCE_ORIGIN_BY_KIND` > `SOURCE_ORIGIN` > per-format default
-([docs/text_inputs.md §6](text_inputs.md#6-provenance-sourceorigin)).
-
-Override it when the engine **is** known — the prefix must stay one this repo owns
-(`ABBYY-ALTO`, `ocr:<engine>`, `vlm:<engine>`):
+Override it when the engine **is** known (`ABBYY-ALTO`, `ocr:<engine>`, `vlm:<engine>`):
 
 ```
 python3 page_split.py <input_dir> <output_dir> --source-origin ocr:pero
@@ -268,7 +361,7 @@ or via the `DOCUMENT_SOURCE_ORIGIN` env var, so orchestrated `run_pipeline.py` r
 (which invoke this script with no extra CLI flags) can set it too. Precedence: CLI flag >
 env var > config value > per-format default.
 
-## Step 2: page statistics
+## Step 2: build the page statistics
 
 Next, use the output directory from Step 1 as the input for this script to generate a
 foundational CSV statistics file.
@@ -276,7 +369,7 @@ foundational CSV statistics file.
 ```
 python3 alto_stats_create.py <input_dir> -o output.csv     # ALTO XML
 python3 json_stats_create.py <input_dir> -o output.csv     # generic JSON (json-keys)
-python3 text_stats_create.py <input_dir> -o output.csv     # text-lines (#31)
+python3 text_stats_create.py <input_dir> -o output.csv     # text-lines
 ```
 
 The three builders write the same columns. `text_stats_create.py` takes the document id from the
@@ -307,6 +400,16 @@ file is extracted again on the next run; one that is current is skipped (resume)
 * **Input 2:** `../PAGE_ALTO/` (input directory with ALTO XML files split into pages from Step 1)
 * **Output:** `../PAGE_TXT/` or `../PAGE_TXT_LR/` (directory containing raw text files)
 
+Choose the method by the input and by the hardware you have:
+
+| Method                     | Best for                  | Runs on         | Key feature                                                                                                                                              |
+|----------------------------|---------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **LayoutReader** (default) | Multi-column layouts      | **GPU**         | Reconstructs natural reading order and handles hyphenated words.                                                                                         |
+| **alto-tools**             | Fast, large-scale batches | **CPU**         | High speed, low memory usage for raw content overview.                                                                                                   |
+| **GLM** (LLM-based)        | Degraded or complex scans | **GPU** (48GB+) | Generative OCR directly from images; patches transcription errors.                                                                                       |
+| **json-keys**              | Generic OCR-engine JSON   | **CPU**         | Schema-agnostic text-key walk; Azure/Textract-style page detection.                                                                                      |
+| **text-lines**             | Any other text file       | **CPU**         | PDF/DOCX/ODT/XLSX/PPTX/EPUB/RTF/HTML/hOCR/PAGE/TEI/ABBYY/DjVu/Tesseract/CSV/MD/SRT/EML/TXT, compressed or zipped → pages × lines, recognised by content. |
+
 ### LayoutReader method (the default)
 
 > [!CAUTION]
@@ -316,11 +419,11 @@ file is extracted again on the next run; one that is current is skipped (resume)
 python3 extract_LytRdr_ALTO_2_TXT.py
 ```
 
-Uses the LayoutReader framework (https://github.com/ppaanngggg/layoutreader) to extract text and bounding boxes of XML elements
-(specifically, `<TextLine>` elements containing `String`s with `CONTENT` attribute),
-process them to reconstruct the reading order of lines (columns-friendly), handle words split
-between two lines (adding the full form of the word), and group page contents into paragraphs
-based on the vertical spread of text lines.
+Uses the LayoutReader framework ([FreeOCR-AI/layoutreader](https://github.com/FreeOCR-AI/layoutreader), its `v3`
+scripts, with the `hantian/layoutreader` model) to extract the text and bounding boxes
+of XML elements (specifically, `<TextLine>` elements containing `String`s with `CONTENT` attribute). It reconstructs
+the reading order of lines (columns-friendly) and handles words split between two lines, adding the full form of the
+word. It groups page contents into paragraphs based on the vertical spread of text lines.
 
 Example of per-page text files: [PAGE_TXT_LR](../data_samples/PAGE_TXT_LR) .
 
@@ -401,20 +504,19 @@ python3 extract_JSON_2_TXT.py
 
 Reads each page's generic OCR/Doc-AI JSON and walks a whitelist of informative keys
 (`content`, `text`, `line`, `word`, ... — no assumption about a particular vendor's schema
-beyond "text lives under a key named roughly `text`/`line`/`word`"), yielding the page's text
-in document order, each text once at line granularity (see the note below). This is the **Extraction Layer**: it makes no other change to the
-JSON and does not know about `doc.json` at all.
+beyond "text lives under a key named roughly `text`/`line`/`word`"). It yields the page's text
+in document order, each text once at line granularity (see the note below). This is the **Extraction Layer**: it
+makes no other change to the JSON and does not know about `doc.json` at all.
 
 Example input: [data_samples/JSON](../data_samples/JSON) (an Azure-style `analyzeResult.pages` document).
 
 > [!NOTE]
-> json-keys re-serialises each split page **with its document header**, but reads only the page:
-> the page object a page file holds (Azure's whole-document `analyzeResult.content` no longer
-> opens every page), each text once at line granularity (a line's `words[]` are not repeated
-> after it; AWS Textract's `WORD` blocks are dropped when `LINE` blocks exist) — the rules the
-> [text-lines method](#text-lines-method) uses for the
-> same JSON (#31 Phase 5). On real AWS Textract responses and Microsoft's Azure example result both
-> methods give exactly the engine's `LINE`s per page; json-keys used to write 3–6× as many lines.
+> json-keys re-serialises each split page **with its document header**, but reads only the page. It reads the
+> page object a page file holds (not Azure's whole-document `analyzeResult.content`) and each text once at line
+> granularity: a line's `words[]` are not repeated after it, and AWS Textract's `WORD` blocks are dropped when
+> `LINE` blocks exist. These are the rules the [text-lines method](#text-lines-method) uses for the same JSON. On
+> real AWS Textract responses and Microsoft's Azure example result both methods give exactly the engine's `LINE`s
+> per page.
 
 ```
 PAGE_TXT_JSON/
@@ -430,14 +532,12 @@ PAGE_TXT_JSON/
 #### Accreting into the document record
 
 When [`[DOCUMENT].JSON_DIR`](reference/paradata.md) (or the `DOCUMENT_JSON_DIR` env var) is
-configured, a second, separate **Accretion Layer** runs after extraction: for every document,
+configured, a second, separate **Accretion Layer** runs after extraction. For every document,
 it reads back that document's already-written `.txt` pages and merges them into
-`<doc_id>.document.json` as this repo's owned fields — `pages[].ocr`
-(`ocr-postprocess`'s share of the field-split `pages` block) and the whole `content` block —
-leaving every other block (`page_categories`, `entities`, `source`, ...) untouched, per the
-`atrium_document.schema.json` paired-hook contract. With no baseline `doc.json` yet on disk,
-the record is created holding just this contribution (accretion rule 3). This mirrors what
-the other three extraction methods above already do.
+`<doc_id>.document.json`: a `pages[]` row per page (`page_index`, `page`, `content_status`) and the whole
+`content` block. The extraction method is recorded in the run's paradata, not in the record. Every other block is
+left untouched. With no record on disk yet, the record is created holding just this contribution. The other three
+extraction methods above do the same. A page whose text cannot be read back is left out of `pages[]`.
 
 `--force-single-page` is a **document-assembly policy**, not an extraction-rule change — it
 only decides how many `pages[]` rows describe the pages already extracted above:
@@ -449,7 +549,7 @@ python3 extract_JSON_2_TXT.py --force-single-page
 |                       | `pages[]` shape                                                                                                                             | `content.text`                                                           |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
 | default               | one row per source page (`page: "1"`, `"2"`, ...)                                                                                           | always the full document: every page's text concatenated in source order |
-| `--force-single-page` | every source page collapses into **one** row (`page: "1"`), with `ocr.source_pages` listing the original page labels in concatenation order | unchanged — same joined text either way                                  |
+| `--force-single-page` | every source page collapses into **one** row (`page: "1"`)                                                                                  | unchanged — same joined text either way                                  |
 
 `--force-single-page` can also be set as a config-file default —
 `[EXTRACT].FORCE_SINGLE_PAGE_JSON = true` in [`setup/config.txt`](../setup/config.txt) — so
@@ -480,9 +580,8 @@ stays **one line**.
   The script refuses to write it into the `DOC_LINE_CATEG` directory.
 
 Page files in any encoding are accepted, so a hand-made directory of page TXT files works
-with `--skip-split`. With `[DOCUMENT].JSON_DIR` set, `pages[].ocr` (`engine: text-lines`) and
-`content` are accreted like the other methods (not into born-digital records, see Step 1). A
-page, a line table or a document record that fails costs that page or document only; `--strict`
+with `--skip-split`. With `[DOCUMENT].JSON_DIR` set, `pages[]` and `content` are accreted like the other
+methods. A page, a line table or a document record that fails costs that page or document only; `--strict`
 (or `[TEXT_INGEST].STRICT`) turns such a failure into exit code 1.
 
 ## Step 4.1: classify lines
@@ -508,19 +607,20 @@ python3 classify_TEXT.py [--input-csv <stats.csv>]
 
 * **Input 1:** `../PAGE_TXT/` from Step 3
 * **Input 2:** `output.csv` from Step 2 (`--input-csv`, else `[CLASSIFY].INPUT_CSV`)
-* **Output:** `DOC_LINE_LANG_CLASS/` containing per-document **CSVs** (e.g., [DOC_LINE_CATEG](../data_samples/DOC_LINE_CATEG))
+* **Output:** `DOC_LINE_CATEG/` (`[CLASSIFY] OUTPUT_LINES_LOG`) containing per-document **CSVs** (e.g., [DOC_LINE_CATEG](../data_samples/DOC_LINE_CATEG))
 * **Exit status:** non-zero when the stage did not complete: every document failed, or the GPU worker was lost, or the
   scoring constants are invalid. Some documents failing while the rest are classified exits 0 (see the paradata's
   `skipped_files_detail`).
 
 > [!TIP]
-> This script is resume-capable. If interrupted, run it again and documents whose output CSV is at least as new as all of
-> their page texts are skipped; a document with a page text newer than its output (re-ingested, re-extracted) is
-> classified again. A document's rows are built in `<doc>.csv.part` and renamed once the document is complete, so a
-> `<doc>.csv` that exists is a finished one and a run that died leaves nothing a resume could mistake for it. Output
-> CSVs of documents that are not in the page CSV are listed in a warning, never deleted: `aggregate_STAT.py` aggregates
-> every CSV in the directory. The Step 3 extractors resume the same way, page by page, and Steps 1 and 3 rewrite a page
-> file only when its content changed, so a full re-run over unchanged inputs skips everything again.
+> This script is resume-capable. If interrupted, run it again: documents whose output CSV is at least as new as all
+> of their page texts are skipped. A document with a page text newer than its output (re-ingested, re-extracted) is
+> classified again. A document's rows are built in `<doc>.csv.part` and renamed once the document is complete. A
+> `<doc>.csv` that exists is therefore a finished one, and a run that died leaves nothing a resume could mistake for
+> it. Output CSVs of documents that are not in the page CSV are listed in a warning, never deleted:
+> `aggregate_STAT.py` aggregates every CSV in the directory. The Step 3 extractors resume the same way, page by page.
+> Steps 1 and 3 rewrite a page file only when its content changed, so a full re-run over unchanged inputs skips
+> everything again.
 
 The columns, the diagnostic flags and what they mean are in
 [the output reference](reference/outputs.md#step-41-per-line-categories); the rules behind `categ` in
@@ -530,7 +630,7 @@ Example of per-document CSV files: [DOC_LINE_CATEG](../data_samples/DOC_LINE_CAT
 and [DOC_LINE_CATEG_gpt](../data_samples/DOC_LINE_CATEG_gpt) by distilgpt2.
 
 ```
-DOC_LINE_LANG_CLASS/
+DOC_LINE_CATEG/
 ├── <docname1>.csv
 ├── <docname2>.csv
 └── ...
@@ -538,63 +638,230 @@ DOC_LINE_LANG_CLASS/
 
 ## Step 4.2: aggregate page statistics
 
-This script processes the `DOC_LINE_LANG_CLASS/` directory with CSV files in chunks to produce
+This script processes the `DOC_LINE_CATEG/` directory with CSV files in chunks to produce
 final page-level statistics. It is CPU-bound and parallelized with `ProcessPoolExecutor`.
 
 ```
 python3 aggregate_STAT.py
 ```
 
-* **Input:** `DOC_LINE_LANG_CLASS/` (directory with CSV files from the previous step)
-* **Output 1:** `final_page_stats.csv` (configurable via `OUTPUT_STATS`) — global page-level summary across all documents
-* **Output 2:** `DOC_LINE_STAT/` (configurable via `OUTPUT_DOC_DIR`) — per-document **CSVs** with the same schema
+* **Input:** `DOC_LINE_CATEG/` (directory with CSV files from the previous step)
+* **Output 1:** `samples_page_stats.csv` (configurable via `OUTPUT_STATS`) — global page-level summary across all documents
+* **Output 2:** `DOC_LINE_STATS/` (configurable via `OUTPUT_DOC_DIR`) — per-document **CSVs** with the same schema
 
 The page-level schema is in [the output reference](reference/outputs.md#step-42-page-statistics).
 
-All numeric averages are rounded to 4 decimal places; totals are stored as integers.
+To aggregate a whole collection again from its classified line tables, with the category ratios, use
+`tools/page_stats_rerun.sh`. It is a SLURM job that writes next to the old outputs, never over them.
+`tools/page_stats_check.py` then compares the two and writes a report: the pages in each, every old column, the
+ratios, the per-document files and the run's skips.
+
+Totals are integers and the category ratios are rounded to 4 decimal places; the averages are written as
+computed, unrounded.
 
 * *Examples*: [arup_page_stats_SHORT.csv](../data_samples/arup_page_stats_SHORT.csv), [arub_page_stats_SHORT.csv](../data_samples/arub_page_stats_SHORT.csv)
+  (excerpts of an older run, without the category ratios; see [data_samples](../data_samples/README.md))
 
 Example of per-document aggregate CSV files: [DOC_LINE_STATS](../data_samples/DOC_LINE_STATS) by Qwen2.5-0.5B
 and [DOC_LINE_STATS_gpt](../data_samples/DOC_LINE_STATS_gpt) by distilgpt2:
 
 ```
-DOC_LINE_STAT/
+DOC_LINE_STATS/
 ├── stats_<docname1>.csv
 ├── stats_<docname2>.csv
 └── ...
 ```
 
-This is the end of the text quality classification and filtering step. You can now use [arup_page_stats_SHORT.csv](../data_samples/arup_page_stats_SHORT.csv) to
-identify files that need another round of OCR or manual correction based on the line type counts. Pages with the
-majority of **Clear** lines can be marked for further processing. The absence of clear lines combined with a high proportion
-of **Trash** lines may also indicate handwritten content, which can be excluded before Handwritten Text Recognition (HTR) is applied.
+This is the end of the batch pipeline. The page statistics show, page by page, how many lines are **Clear**,
+**Noisy** and **Trash** ([arup_page_stats_SHORT.csv](../data_samples/arup_page_stats_SHORT.csv) is an example). A
+page with mostly **Clear** lines is ready for further processing. A page without **Clear** lines and with many
+**Trash** lines may be handwriting, or a poor scan: a basis for choosing pages for manual correction or a later
+re-recognition campaign. No stage of this tool re-reads a page.
 
-## Calling the API instead
+## A file that cannot be read
 
-In addition to the batch pipeline, this repository ships with a FastAPI wrapper (`service/text_api.py`) that exposes
-the core `text_util` quality classification engine over HTTP. The `/process` endpoint accepts ALTO XML,
-plain-text, and generic JSON uploads (`task_type` `alto` / `text` / `json`, or `auto`-detected from the file
-extension), returning the same per-line classification fields as the batch pipeline for all three formats.
-(#31) It also accepts **every text-lines format** (PDF, DOCX, ODT, XLSX, PPTX, EPUB, RTF, HTML/hOCR, PAGE XML,
-TEI, ABBYY/DjVu XML, Tesseract TSV, Markdown, CSV/TSV, JSONL, SRT/VTT, EML/MBOX, compressed files and ZIP bundles)
-as `task_type` `document`. `auto` keeps `.txt`/`.json` as before and decides `.xml` and every other upload
-**from its bytes**: an uncompressed ALTO root stays on the ALTO path, a file of a kind the service does not read is
-a 415 `unsupported_media_type` naming the reader's code (a 400 before atrium-project#32 round 2), a supported file
-that cannot be read — a document without a single text line
-included (`no_text`) — is a 422, and one over a `[TEXT_INGEST]` size or count cap is a 413 `limit_exceeded`.
-Document results carry `page`/`page_label` per line and a `pages` summary, and are read and shaped by the same
-`text_formats.py` code and the same `[TEXT_INGEST]` settings as the batch method; a `.txt` upload
-is decoded the same way (any common encoding, cp1250 first).
+What happens to a file, a page or a line that cannot be read or scored depends on the path. Building a record fails
+as a whole, so nothing partial reaches AMČR; the research paths go on.
 
-The batch pipeline and the API service share the same `text_util` categorization engine and `config.txt`
-settings — including the default Qwen2.5-0.5B perplexity model — to ensure zero drift between local processing
-and web uploads. Both run the CPU pre-filter first, so a numeric, code-like or blank line is answered `Non-text` or
-`Empty` without a model call, as in the batch CSV. The document passes of [Step 4.1](#step-41-classify-lines)
-(identical-text vote, surrounded Trash, page context, inverted-scan sweep) are applied by the batch pipeline only; the
-service answers each line from its own signals. `POST /score_record` scores the lines of a digital-convert record in
-place; its page figure averages the `Clear`, `Noisy` and `Trash` lines and leaves out the `Non-text` and `Empty`
-ones.
+| Path                                    | What it does                                                                                                                                                                                                                                                                                                                              |
+|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `build_record.py`, `POST /build_record` | fails the build and writes nothing: exit status 1 with `action_status: failed` in the paradata, or 422 ([Build the record](#build-the-record-from-docproc-build_recordpy))                                                                                                                                                                |
+| `score_record.py`, `POST /score_record` | a record that cannot be scored is exit status 1, and the others are still scored; the service answers 413 or 422                                                                                                                                                                                                                          |
+| the batch stages                        | a file that cannot be read is listed with its reason and the run goes on; a file read with a possible loss is `partial`, processed downstream with its reasons listed; `--strict` makes either exit status 1 (text-lines only)                                                                                                            |
+| Step 4.1, classification                | a document that fails is listed in the paradata (`skipped_files_detail`) and the stage exits 0 while others were classified; a line that cannot be scored even on its own gets the perplexity 99999 and the run goes on                                                                                                                   |
+| Step 3, LayoutReader                    | a page that runs out of GPU memory at the smallest window keeps the ALTO's own order                                                                                                                                                                                                                                                      |
+| `POST /process`                         | a file that cannot be read is 422, one over a cap 413; a page out of LayoutReader's memory, a ZIP member over its size cap and capped spreadsheet repeats fail the call (422 `limit_exceeded`); other reads with a possible loss (recovered XML, a skipped bundle member, a bad record of a JSON Lines file) answer 200 without saying so |
 
-For deployment instructions, endpoint specifications (`/process`, `/score_record`, `/info`), and frontend integration details,
-please see the dedicated **[Service Documentation](../service/README.md)**.
+The reason codes and the caps are in [docs/text_inputs.md](text_inputs.md) and in the runbook's
+[limits](../service/README.md#limits).
+
+## Call the service instead
+
+The service, `service/text_api.py`, runs the same categoriser with the same `setup/config.txt` and the same
+default perplexity model (Qwen2.5-0.5B). Both run the CPU pre-filter first, so a numeric, code-like or blank line
+is answered `Non-text` or `Empty` without a model call.
+
+`POST /process` takes ALTO XML, plain text, OCR JSON and every text-lines format (PDF, DOCX, ODT, XLSX, PPTX,
+EPUB, RTF, HTML/hOCR, PAGE XML, TEI, ABBYY/DjVu XML, Tesseract TSV, Markdown, CSV/TSV, JSONL, SRT/VTT, EML/MBOX,
+compressed files and ZIP bundles). A text with form feeds, a paged JSON and a document come back page by page
+(`page` on every line, a `pages` summary). A file of a kind the service does not read is a 415
+`unsupported_media_type`, a supported file that cannot be read is a 422, and one over a `[TEXT_INGEST]` cap is a
+413 `limit_exceeded`. `POST /build_record` builds a record from docproc, as `build_record.py` does, and
+`POST /score_record` scores the lines of a record in place.
+
+Endpoints, fields, errors and limits: the **[service documentation](../service/README.md)**.
+
+## The command line and the service
+
+The command line (`run_pipeline.py` and its stages, `build_record.py`, `score_record.py`) and the service
+(`service/text_api.py`) share their parts: the readers (`text_formats.py`, `page_split.json_pages`), the split-word merge
+(`text_util.merge_split_words`), the scorer (`classify_TEXT.score_line`), the record scoring
+(`record_scoring.py`) and the record writer (`document_hook.py`). The same input gives the same pages, lines and
+categories, except where this table says otherwise.
+[tests/test_cli_service_parity.py](../tests/test_cli_service_parity.py) runs the batch's own functions and the
+service on the same ALTO, text, JSON and record inputs. It compares `(page, line_num, text)`, the categories and the
+page scores, and it covers ALTO without coordinates, a LayoutReader out of memory, the page score's precision and the
+perplexity model. [tests/test_build_record.py](../tests/test_build_record.py) builds the same records with
+`build_record.py` and `POST /build_record` and compares them and their paradata.
+
+| What                                                        | Command line                                                                                                                                    | Service                                                                                                       | Why they differ                                                                                                                                                                    |
+|-------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| How much per run                                            | folders of documents                                                                                                                            | one page or document per request                                                                              | the service is stateless                                                                                                                                                           |
+| ALTO XML of several pages                                   | split into pages (`page_split.py`)                                                                                                              | classified as one flattened page; with a record sent or `include_record`, refused: 422 `unattributable_pages` | the service cannot say which page a line came from, and writes nothing it cannot attribute                                                                                         |
+| ALTO reading order                                          | `--method layoutreader` (default), `alto-tools` or `glm`                                                                                        | `reading_order=layoutreader` (default) or `alto`; `alto` gives the lines of `alto-tools`                      | GLM needs about 48 GB of GPU memory                                                                                                                                                |
+| Plain text                                                  | a form feed starts a page (`text_split.py`)                                                                                                     | the same pages                                                                                                |                                                                                                                                                                                    |
+| OCR JSON of several pages                                   | pages by `page_split.py`                                                                                                                        | the same pages                                                                                                |                                                                                                                                                                                    |
+| Other text-bearing files                                    | `--method text-lines`                                                                                                                           | `task_type=document`                                                                                          |                                                                                                                                                                                    |
+| A read that left content out                                | the document fails (`content_lost`): records, rows, members or pages skipped, repeated cells capped; text that may only be altered is `partial` | 422 `content_lost`; the altered text passes, as on the command line                                           | the same rule (`document_hook.CONTENT_LOSS_NOTES`)                                                                                                                                 |
+| The kind of a file                                          | the method, for the whole run                                                                                                                   | `task_type`; `auto` routes `.txt` and `.json` by name and every other file by its bytes                       |                                                                                                                                                                                    |
+| Blank lines                                                 | an `Empty` row, numbered with the rest (below)                                                                                                  | the same                                                                                                      |                                                                                                                                                                                    |
+| The document passes                                         | applied by the batch stages, `build_record.py` and `score_record.py` (identical-text vote, surrounded Trash, page context, inverted-scan sweep) | applied by `/build_record` and `/score_record`; not by `/process`, which answers each line on its own         | they need the whole document                                                                                                                                                       |
+| Line fields                                                 | the CSV columns of [Step 4.1](reference/outputs.md#step-41-per-line-categories)                                                                 | the JSON fields of `AltoLine`: fewer, some renamed ([mapping](reference/outputs.md#the-services-line-fields)) | the JSON keeps what a client reads                                                                                                                                                 |
+| A page's `quality_score`                                    | the mean of its `Clear` and `Noisy` lines (`aggregate_STAT.py`)                                                                                 | the same; 4 decimals on both                                                                                  |                                                                                                                                                                                    |
+| ALTO without size or coordinates                            | kept: a missing value counts as 0                                                                                                               | the same                                                                                                      |                                                                                                                                                                                    |
+| LayoutReader out of memory                                  | at the smallest window, the page fails: no text is written for it                                                                               | the call fails: 422 `limit_exceeded`                                                                          | the same (D13); the ALTO's own order is `alto-tools` / `reading_order=alto`, asked for                                                                                             |
+| LayoutReader not installed                                  | the `layoutreader` method stops at its start                                                                                                    | `reading_order=layoutreader` is refused: 501 `dependency_missing`                                             | the same: never the ALTO order under LayoutReader's name                                                                                                                           |
+| LayoutReader windows                                        | `[EXTRACT] LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` (350, 50)                                                                                        | the `LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` environment settings (350, 50)                                       | set per deployment                                                                                                                                                                 |
+| The perplexity model                                        | `[CLASSIFY] MODEL_NAME`                                                                                                                         | `GPT2_MODEL_NAME`, else `[CLASSIFY] MODEL_NAME`                                                               |                                                                                                                                                                                    |
+| Perplexity batch                                            | `[CLASSIFY] BATCH_SIZE` (128 lines)                                                                                                             | `PPL_BATCH_LINES` (32 lines)                                                                                  | a dedicated GPU against one shared with page-classification                                                                                                                        |
+| Page-relative perplexity blend                              | `[CLASSIFY] PAGE_PPL_BLEND_ENABLE` (off)                                                                                                        | not applied                                                                                                   | it needs the whole page's lines; off by default                                                                                                                                    |
+| Where the input came from                                   | `--source-origin`, else `DOCUMENT_SOURCE_ORIGIN`, else `[DOCUMENT] SOURCE_ORIGIN`                                                               | `[DOCUMENT] SOURCE_ORIGIN` only                                                                               | a batch names its collection's origin                                                                                                                                              |
+| One page per document                                       | `extract_JSON_2_TXT.py --force-single-page`                                                                                                     | none                                                                                                          | a batch option for legacy collections                                                                                                                                              |
+| The page of an upload                                       | the file's own page number                                                                                                                      | `page`, the record's key for a one-page upload                                                                |                                                                                                                                                                                    |
+| A JSON or text upload, no `page`, a record of several pages | —                                                                                                                                               | refused: 422 `unattributable_pages`                                                                           | the upload says nothing about its page                                                                                                                                             |
+| A compressed ALTO (`.alto.xml.gz`)                          | read by the shared reader as a document (`--method text-lines`): no reading-order model                                                         | the same (`task_type=document`)                                                                               | the same: the ALTO stages take `*.xml`                                                                                                                                             |
+| Page statistics, reports                                    | CSV files                                                                                                                                       | not returned                                                                                                  | batch outputs                                                                                                                                                                      |
+| The record                                                  | `[DOCUMENT] JSON_DIR`, with a baseline there or without                                                                                         | `document_json` in and out; `include_record=true` returns a new one when none is sent                         |                                                                                                                                                                                    |
+| Building the record from docproc                            | `build_record.py`                                                                                                                               | `POST /build_record`                                                                                          |                                                                                                                                                                                    |
+| Scoring a record                                            | `score_record.py`                                                                                                                               | `POST /score_record`                                                                                          | the service applies `MAX_PAGES` and `MAX_LINES_PER_PAGE`                                                                                                                           |
+| Paradata                                                    | a file in `paradata/`                                                                                                                           | the response's `paradata`, a `CreateAction`                                                                   | the same `parameters` (`reading_order`, `pages`, `scored`) and `config` but the entry point's `command`/`endpoint`; checked for the record builder by `tests/test_build_record.py` |
+
+**A blank line** is not an element of the ALTO: the extraction writes one where the page's layout breaks. The
+`layoutreader` method writes one where the next line in reading order starts more than 1.5 line heights below the
+previous one. It also writes one where the next line starts more than one line height above it (a new column).
+`alto-tools` writes one before each `<TextBlock>`. In a text-lines input it is a line with nothing visible on it
+(empty, or only spaces, control
+characters or zero-width spaces), such as an empty paragraph of a DOCX; both sides keep those only with
+`[TEXT_INGEST] KEEP_BLANK_LINES = true`.
+## Ask a decision model about lines: `tools/decide_lines.py`
+
+Parked during the AMČR pilot: not part of the pipeline or the service.
+
+An offline research tool. It has no service counterpart. It changes no category, record, rule or default: its answers go to files of
+their own. It reads the per-line CSVs of [Step 4.1](#step-41-classify-lines) and scores every line again with the
+pipeline's scorer (`classify_TEXT.score_line`), skipping the pre-filter's `Empty` and `Non-text` lines.
+
+Without `--decide` it calls no model. It tags the lines the rules are least sure of (the figures are those of the
+shipped `setup/config.txt`):
+
+| Tag | The line                                                                                                                                                                              |
+|-----|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| S1  | has at most 3 words (`ISOLATED_CHAR_MIN_TOKENS`) and no Czech diacritics, and is stored `Clear` or `Noisy`                                                                            |
+| S2  | fired a late gate ([9a–9f](reference/categorization_rules.md)), and its own verdict is not `Trash`                                                                                    |
+| S3  | has a score, before it is clamped into its band, within `--margin` of 0.55 (`CATEG_TRASH_SCORE_MAX`), or a `valid_word_ratio` within `--margin` of 0.85 (`MOSTLY_READABLE_VALID_MIN`) |
+| S4  | is neither Czech nor Slovak to FastText, at an `orig_lang_score` of at least `--foreign-min`, and is stored `Noisy`                                                                   |
+| S5  | was changed by a document pass (`pp_dedup`, `pp_surrounded_trash`, `pp_inverted_run`, `pp_page_context`)                                                                              |
+
+"Stored" is the category in the CSV; "its own verdict" is the new score's, before any document pass.
+
+```bash
+python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp/select
+python3 tools/decide_lines.py --input <DOC_LINE_CATEG dir> --gold tools/gold/sidecars/issue30_gold_2067.csv \
+    --out-dir <dir> --workers 8
+```
+
+It writes two files to `--out-dir`. `DOC_LINE_DECIDE_SELECT.csv` has one row per tagged line: its key, tags, stored
+and new category, the cascade's reason, the scores, the language, the late gates that fired, the document-pass flags
+and the text. `decide_lines_counts.json` has the lines of each tag, the overlaps, and the drift: lines whose new
+category differs from the stored one with no document pass to explain it, a sign that the CSV was written by other
+code or constants. With `--gold`, only the gold documents and lines are read, and each tag's stored categories are
+compared with `gold_categ`.
+
+**`--decide`** asks a decision model at `POST /v1/systemone` on `--url`, through
+[decision_client.py](../decision_client.py) (vendored from page-classification). The model gets the text only: the
+line, its `original_text` when that differs, up to two non-empty lines before and after it on the same page, and
+FastText's raw label. No rule signal is sent. Every line asked (all scored lines, or those `--gold`, `--tags-only`
+and `--sample-rate` leave) gets the questions of [decisions/line_quality.v2.json](../decisions/line_quality.v2.json):
+
+* ten yes/no degradation factors, each a reader's view of what a rule detector measures: stray symbols, digits in
+  words, repeated characters, too few vowels, letter strings that are not words, misplaced capitals, misread letters,
+  split or merged words, letter shapes no word uses (`f_inverted_letters`, what an upside-down or mirrored line
+  gives), nearly every letter wrong (`f_script_misread`, what handwriting read as print gives);
+* `f_foreign`: another language than Czech or Slovak, context for S4 rather than damage;
+* a score from 0 (garbage) to 4 (clean).
+
+Every question is about the text. The page's orientation and its script are its form, read from the image by
+atrium-page-classification; the two symptom factors name a pattern in the text and assert nothing about the page.
+
+A line tagged S1–S5 is also asked, in the same request, the category choice of
+[decisions/line_category.v1.json](../decisions/line_category.v1.json): `Clear`, `Noisy`, `Trash` or `Non-text`, with
+their definitions from `atrium_vocab.py`. Both files are written from the code by
+`python3 tools/decide_lines.py --write-question-sets`.
+
+```bash
+export DECISION_MODEL_URL=<server>
+python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp/decide \
+    --decide --model <model> --served-on ufal-endpoint
+```
+
+| Option                          | Default                                     | What it does                                                                                                                                   |
+|---------------------------------|---------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
+| `--input`, `--out-dir`          | required                                    | a `DOC_LINE_CATEG` folder or one CSV (`--recursive` takes subfolders too); where the outputs go                                                |
+| `--config`                      | `LANGID_CONFIG`, else `setup/config.txt`    | the constants and languages of the new score, the file the batch stages and the service read                                                   |
+| `--gold`                        | none                                        | a gold sidecar (`file,page_num,line_num,gold_categ`): only its lines                                                                           |
+| `--margin`, `--foreign-min`     | 0.05, 0.85                                  | S3 and S4                                                                                                                                      |
+| `--workers`                     | 1                                           | documents scored in parallel, without `--decide` only                                                                                          |
+| `--limit-docs`                  | every document                              | the first N documents                                                                                                                          |
+| `--tags-only`                   | off                                         | `--decide`: only the S1–S5 lines                                                                                                               |
+| `--sample-rate`, `--seed`       | every line, 420                             | `--decide`: a share in (0, 1] of the lines otherwise asked, chosen by a hash of the seed and the line's key: the same seed asks the same lines |
+| `--accept-at`, `--review-below` | none                                        | `--decide`: the category's `lane`, by its confidence (below)                                                                                   |
+| `--resume`                      | off                                         | `--decide`: continue `DOC_LINE_DECIDE.csv`, skipping the lines it has; without it, an existing file stops the run                              |
+| `--url`, `--model`              | `DECISION_MODEL_URL`, `DECISION_MODEL_NAME` | `--decide`: the server and the model; both are needed                                                                                          |
+| `--model-revision`              | empty                                       | the served build or Hugging Face revision, for the paradata                                                                                    |
+| `--served-on`                   | `local` for a loopback URL, else `other`    | `cluster-job`, `ufal-endpoint`, `local` or `other`: where the lines went, recorded instead of the URL                                          |
+| `--timeout`, `--retries`        | `DECISION_TIMEOUT_S`, else 60; 2            | seconds per request; repeats of a request the server answered with 429 or 5xx, or could not be reached                                         |
+| `--no-proxy`                    | off                                         | ignore the proxy environment variables                                                                                                         |
+
+**The lane.** With `--accept-at` and `--review-below`, the category's confidence puts each asked line in a lane:
+`accept` at or above `--accept-at`, `review` below `--review-below`, `escalate` in between. Give both or neither,
+each in [0, 1], and `--review-below` no higher than `--accept-at`. Otherwise the run stops before the first request
+(exit status 2). Set them on development data, for one model revision and one wording of the questions.
+
+The outputs of `--decide`, in `--out-dir`:
+
+* `DOC_LINE_DECIDE.csv`: one row per line asked. It holds the key, the tags, the stored, new and gold categories, the
+  rules' raw score, the rules' view of each factor (`R_*`), the model's probability of each (`P_*`), the expected
+  score `E_quality` and `quality` (`E_quality` / 4), `damage_index` (the mean probability of the ten factors), the
+  category with its probabilities, `confidence` and `lane`, the request's `status`, `error`, latency, input tokens,
+  attempts and schema digest, and the text. A server that fails is a row with its `status` (`error`, `timeout`,
+  `rejected`, `invalid`), not a stopped run.
+* `DOC_LINE_DECIDE.summary.json`: the statuses and latencies; each factor's agreement with the rules' view (not with
+  gold); the score against `gold_categ` beside the rules' raw score (Spearman, AUC); and per tag, how often the
+  category agrees with the stored one, with the gold lines it fixed and broke (McNemar's exact test).
+* `paradata/<YYMMDD-HHmmss>_ocr-postprocess.json`: the run, with the model, its revision, `served_on`, the schema
+  digests and the options, and the `decision_model` component
+  ([the components a run lists](reference/paradata.md#the-components-a-run-lists)). The URL is not recorded.
+
+Exit status: 0 when the run completed, 2 for a wrong option or an input without CSVs, 1 when `DOC_LINE_DECIDE.csv`
+exists and `--resume` was not given. The three sample documents are public; which archive text may go to which
+server is not settled ([atrium-project#83](https://github.com/ufal/atrium-project/issues/83)).

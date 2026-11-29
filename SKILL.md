@@ -1,12 +1,13 @@
 ---
 name: atrium-ocr-postprocess
-description: Classifies OCR output quality line-by-line - uploads ALTO XML pages or plain-text files and returns per-line language identification (FastText), perplexity (Qwen2.5-0.5B), noise metrics, a composite quality score, and a Clear/Noisy/Trash/Non-text/Empty category, with LayoutReader reading-order reconstruction for ALTO input. Use this skill to filter and triage digitized historical documents after OCR, before NLP enrichment or translation.
+description: Builds the ATRIUM document record from the docproc layout (digital-convert's or the ATR's) and scores every line, and classifies the lines of ALTO pages, OCR JSON or text-bearing files - per line its language (FastText), perplexity (Qwen2.5-0.5B), a composite quality score and a Clear/Noisy/Trash/Non-text/Empty category, with LayoutReader reading order for ALTO input. Use this skill to build the record of a document and to triage digitized historical documents before NLP enrichment.
 ---
 
 # ATRIUM ocr-postprocess Skill 🧹
 
-This skill provides agent access to the **ATRIUM ocr-postprocess** service (formerly alto-postprocess) -
-language identification and quality classification for OCR'd document lines.
+This skill provides agent access to the **ATRIUM ocr-postprocess** service (formerly alto-postprocess): the
+record builder of the ATRIUM route (`POST /build_record`, release 2.0.0-beta: the record from the docproc, every line
+scored) and language identification and quality classification of document lines (`POST /process`).
 It follows a **server-client** design: a FastAPI server (in `service/`) runs the
 models (LayoutReader, FastText, Qwen2.5-0.5B perplexity), and a zero-dependency
 client script (`scripts/atrium_postprocess.py`) is the only thing the agent
@@ -25,7 +26,8 @@ calls directly.
 - **First launch**: FastText `lid.176.bin` (~130 MB), LayoutReader, and the
   perplexity model are downloaded and cached. Warmup takes minutes, not
   seconds - do **not** treat a slow first start as failure.
-- **Limits**: 10 MB per file (one ALTO page or one text file per request).
+- **Limits**: 25 MB per part (`MAX_UPLOAD_MB`): one ALTO page or one file per `/process` request, one docproc
+  per `/build_record` request.
 - **Readiness**: `GET /health` is liveness (stays 200 while draining); `GET /ready` is the
   orchestrator-facing readiness probe — 503 while warming up or shutting down.
 
@@ -77,32 +79,43 @@ python3 scripts/atrium_postprocess.py export.dat --task-type text
 python3 scripts/atrium_postprocess.py --info
 ```
 
-### 3. ATRIUM Document JSON accretion (optional)
+### 3. Build the record from the docproc
 
-Accrete this tool's `pages[]`/`lines[]` fields onto an existing baseline record
-(accretion contract, the hub's [document schema](https://github.com/ufal/atrium-project/blob/test/docs/document_schema.md) — note the API's field is
-named `document_record` on the way in and `document_json_out` on the way out):
+The pilot's route: digital-convert (or the ATR) writes the docproc layout; this service builds the ATRIUM document
+record from it, page rows for every page of the original, lines linked to their docproc blocks, every line scored
+(the hub's [document schema](https://github.com/ufal/atrium-project/blob/test/docs/document_schema.md)):
 
 ```bash
-python3 scripts/atrium_postprocess.py page.alto.xml --document-record in.document.json \
-    --document-record-out-file out.document.json
+python3 scripts/atrium_postprocess.py --build-record report.docproc.json --seed report.seed.json \
+    --document-json-out report.document.json
+python3 scripts/atrium_postprocess.py --build-record report.docproc.json --doc-id C-TX-1 --no-score
 ```
 
-Only `pages[]`/`lines[]` fields this tool owns are merged in; fields owned by other tools
-(e.g. `page_categories`, `lemma`/`upos`/`feats`) pass through untouched.
+A docproc page that needs the ATR, a page that is neither listed nor routed empty, or a block whose text could not be
+read fails the build (422): nothing partial is returned.
 
-### 4. Interpret output
+### 4. Write one upload's lines into a record (optional)
 
-Rows are FILE, LINE, LANG, QUALITY, CATEGORY, TEXT (text truncated in
-table mode, complete in csv/json). The JSON response additionally
-reports reading_order: layout-reader when LayoutReader reordering was
-applied to ALTO lines, document otherwise.
+```bash
+python3 scripts/atrium_postprocess.py page.alto.xml --document-json in.document.json --page 3 \
+    --document-json-out out.document.json
+```
+
+Only `pages[]`/`lines[]` fields this tool owns are merged in; fields owned by other tools (e.g. `page_categories`,
+`lemma`/`upos`/`feats`) pass through untouched. An upload the service cannot attribute to one page of the record (a
+multi-page ALTO, or a JSON or text upload without `--page` when the record has several pages) is refused (422).
+
+### 5. Interpret output
+
+Rows are FILE, PAGE, LINE, LANG, QUALITY, CATEGORY, TEXT (text truncated in table mode, complete in csv/json). For
+an ALTO page the order is LayoutReader's unless `--reading-order alto` asks for the ALTO's own; a server without
+LayoutReader refuses the former (501) rather than answer in another order.
 
 ## Agent Guidelines 🤖
 
-1. Routing discipline: .xml goes through ALTO parsing + layout
-reordering; .txt is classified line-by-line as-is. For other suffixes,
-pass --task-type explicitly rather than renaming files.
+1. Input kinds: with `--task-type auto` a `.txt` or `.json` is decided by its name and every other file by its
+content (an ALTO root, else a text-bearing document); pass `--task-type` explicitly rather than renaming files. A
+file read with content left out (records, rows or pages skipped) is refused (422 `content_lost`).
 2. Category use: feed only Clear (and, with care, Noisy) lines into
 downstream NLP/translation; surface the quality_score when a decision is
 borderline rather than asserting the category alone.
@@ -114,8 +127,8 @@ running server (Swagger UI at /docs).
 and retry once. Exit code 3 (server error): the client already retried
 a 503 or 504, and a 502 that is not final, three times - check
 GET /health?deep=true and server logs; do not loop.
-6. Size limits: files over 10 MB are rejected - split multi-page ALTO
-exports into single pages first, and tell the user you did so.
+6. Size limits: files over 25 MB are rejected - split multi-page ALTO exports into single pages first, and tell
+the user you did so.
 7. Do not bypass the API by importing the model code directly - the server is
 the supported, resource-managed entry point for classification runs.
 
@@ -125,4 +138,4 @@ The models and dataset are developed within the [ATRIUM](https://atrium-research
 project at ÚFAL, Charles University, with data hosted on
 [LINDAT/CLARIAH-CZ](https://lindat.cz). If you use this service for research, cite the
 repository's `CITATION.cff` and the LINDAT dataset record
-(http://hdl.handle.net/20.500.12800/1-6184).
+(https://hdl.handle.net/20.500.12800/1-6184).

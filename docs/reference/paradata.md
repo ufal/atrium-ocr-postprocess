@@ -1,27 +1,43 @@
-# Paradata, output licensing and the document record
+# Paradata, component licences and the document record
 
-What each run records about itself, how a licence is computed for its outputs today, and the record this tool
-reads and writes.
+What each run records about itself, the components it lists with their licences, and the record this tool reads
+and writes.
 
 ## Paradata logging
 
-This project incorporates a unified provenance and paradata logging system to seamlessly track the execution
-details of every pipeline stage. The logger automatically captures run-time metadata and saves it in a
-structured JSON format.
+Every stage, and every service call, records its run as paradata, schema 3.0. What a run read and wrote is named
+by AMČR distribution name and SHA-512, never by a path:
 
-**What gets logged?**
+* **Inputs** (`inputs`, the action's `object`): the upload as `original` (AMČR's name for that distribution is still
+  open), the docproc as `atr/docproc-json`, and the record version read (the seed, or an earlier stage's record)
+  as `atrium/document-json`.
+* **Outputs** (`outputs`, the action's `result`): the record written, `atrium/document-json`, with the blocks and
+  fields the run wrote (`record_fields`). The page texts, CSVs, `cleaned_lines` and the `/score_record` answer are
+  development outputs, not stored distributions, so they are not named.
+* **Parameters** (`parameters`): what shaped the output, e.g. the OCR engine of the extract stages (`ocr_engine`)
+  and the docproc version a record was built from.
+* **A failed run** says `action_status: failed`, with the error, and writes no record.
+
+The record carries no run data: no stamp, no run id, no licence. A service call returns its paradata as a Process
+Run Crate `CreateAction` (`atrium_rocrate.action_from_paradata`).
+
+**What else gets logged?**
 
 * **Provenance:** Captures the tool name, a tool **version** tag, the repository/runner reference, the running
 container image (when set), the Python version, and assigns a unique `run_id` to each execution. The repository
 reference is resolved **dynamically** — environment overrides (`ATRIUM_RUNNER_REPO`, `ATRIUM_RUNNER_REF`,
-`ATRIUM_RUNNER_IMAGE`) take precedence over the static fallback in [para_config.txt](../../setup/para_config.txt) — so the log
-points at the image actually executing rather than a fixed fork.
-* **Output license:** Computes the **effective output license** of the run from the licensed components it actually
-exercised, and records it as `license` / `license_url` plus a detailed `license_detail` block (per-component licenses,
-which component(s) `determined_by` the result, `is_non_commercial` / `is_share_alike` flags, and any unknown licenses).
-See [Output licensing](paradata.md#output-licensing) below.
-* **Configuration:** Stores run-time configuration, including script
-names, input/output paths, and specific model choices.
+`ATRIUM_RUNNER_IMAGE`) take precedence over the static fallback in [para_config.txt](../../setup/para_config.txt). The log
+therefore points at the image actually executing rather than a fixed fork.
+* **Components:** the licensed components the run actually exercised, each with its own licence terms, in
+`components`, as facts. No licence of the output is computed or recorded. See
+[The components a run lists](paradata.md#the-components-a-run-lists) below.
+* **Configuration:** Stores what shaped the output only: the script, its method and settings, the models (a local
+model by its folder name, a Hugging Face id as given). Never a path or the name of a file the run read or wrote
+(atrium-project#84 decision 1): a path describes the machine that ran the job, not the document.
+* **Files read and written:** a batch script names every file it reads or writes that is not a distribution (the
+originals, the page files, the extracted texts, the line tables, the stats CSVs, its config file) in `inputs` /
+`outputs`, by file name and SHA-512, `stored: false`; the records by their distribution name (`atrium/document-json`).
+SHA-512 everywhere (decision 2).
 * **Timing:** Records precise UTC start times, end times, and the total duration of the run in seconds.
 * **Statistics:** Tracks the total number of input files, successfully processed documents, and computes performance
 throughput (e.g., output files generated per minute).
@@ -30,80 +46,72 @@ if a file fails to process.
 
 **Log Location**
 
-By default, JSON logs are written to the [paradata](../../paradata) directory following the naming convention
-`<YYMMDD-HHmmss>_<program>.json`. Paradata is intended to live alongside the **outputs** (not committed to the
-repository); the paradata JSON files themselves are distributed under the **CC BY-NC 4.0** license.
+By default, JSON logs are written to the `paradata/` directory following the naming convention
+`<YYMMDD-HHmmss>_<program>.json`; a run's logs belong beside its **outputs**, and `paradata/` itself is git-ignored.
+The samples of this version are in `data_samples/paradata/` ([data_samples/README.md](../../data_samples/README.md)):
+`record/` holds the logs of the records `build_record.py` made from the three docproc fixtures, beside the records in
+`data_samples/RECORD/`, and `batch/` the stage logs and the merged run summary of one batch pipeline run. The June
+2026 sample logs predate paradata 3.0 and carried the licence fields it dropped (git history up to `v1.15.4-beta`
+keeps them).
 
-## Output licensing
-
-> [!IMPORTANT]
-> **Under review** ([atrium-project#6](https://github.com/ufal/atrium-project/issues/6)). The computed licence below is
-> a summary of the components a run used, not a statement of the rights in its outputs: those also depend on the
-> rights in the source documents and on the terms of the services used. The project is separating the record of
-> components used, the processing policy and the rights statement; until then, read `license` as the components'
-> most restrictive licence.
+## The components a run lists
 
 > [!IMPORTANT]
-> The license of the files a run **produces** is **not fixed** — it is computed per run as the **most restrictive**
-> license among the components (models, data, APIs) that the run actually used. The mechanism is data-driven via
-> [para_config.txt](../../setup/para_config.txt) (component → license) and [para_licenses.py](../../para_licenses.py)
-> (restrictiveness ranking + share-alike / non-commercial rules), so the licensing owner can adjust it without touching
-> the logger.
+> The licences below are those of the components a run used, **not the licence of the files it produces**. Each run
+> lists the components it used, each with its own licence or terms. No licence of an output is computed: the rights in
+> an output follow the source document, and whoever holds them states them; for the AMČR pilot, AMČR.
 
-Each repository ships a [para_config.txt](../../setup/para_config.txt) listing its components. Components flagged `always` count
-toward every run (the worst-case baseline); components flagged `conditional` are only counted when the script that uses
-them records it. For this repository the components and their effect on the **effective output license** are:
+[para_config.txt](../../setup/para_config.txt) declares each component (models, data, APIs) and its licence, and
+[para_licenses.py](../../para_licenses.py) normalises the licence names, so the licensing owner can adjust them
+without touching the logger. Components flagged `always` are listed for every run; components flagged `conditional`
+only when the script that uses them records it. For this repository:
 
-| Component                                                                   | License         | Counted     | Used by                                                       |
-|-----------------------------------------------------------------------------|-----------------|-------------|---------------------------------------------------------------|
-| alto-tools (https://github.com/cneud/alto-tools) — vendored, see below      | Apache-2.0      | always      | page split, statistics, alto-tools text extraction            |
-| FastText (https://huggingface.co/facebook/fasttext-language-identification) | CC BY-NC 4.0    | always      | language identification (`classify_TEXT.py`)                  |
-| Qwen2.5-0.5B (https://huggingface.co/Qwen/Qwen2.5-0.5B)                     | Apache-2.0      | conditional | perplexity scoring (default, `classify_TEXT.py`)              |
-| distilgpt2                                                                  | Apache-2.0      | conditional | perplexity scoring (English-only alternative)                 |
-| **LayoutLMv3** (https://github.com/ppaanngggg/layoutreader)                 | CC BY-NC-SA 4.0 | conditional | LayoutReader text extraction (`extract_LytRdr_ALTO_2_TXT.py`) |
-| GLM-4v-9b (https://huggingface.co/THUDM/glm-4v-9b)                          | glm-4           | conditional | generative OCR extraction (`extract_LLM_ALTO_2_TXT.py`)       |
-| **pypdfium2** (PDFium) — PDF text layers (#31)                              | Apache-2.0 [^p] | conditional | text-lines PDF reading (`text_split.py`)                      |
-| **charset-normalizer** — encoding detection (#31)                           | MIT             | conditional | text-lines non-UTF-8 plain text (`text_split.py`)             |
+| Component                                                                         | Licence         | Listed      | Used by                                                                                     |
+|-----------------------------------------------------------------------------------|-----------------|-------------|---------------------------------------------------------------------------------------------|
+| alto-tools (https://github.com/cneud/alto-tools) — vendored, see below            | Apache-2.0      | always      | page split, statistics, alto-tools text extraction                                          |
+| FastText (https://huggingface.co/facebook/fasttext-language-identification)       | CC BY-NC 4.0    | always      | language identification (`classify_TEXT.py`)                                                |
+| Qwen2.5-0.5B (https://huggingface.co/Qwen/Qwen2.5-0.5B)                           | Apache-2.0      | conditional | perplexity scoring (default, `classify_TEXT.py`)                                            |
+| distilgpt2                                                                        | Apache-2.0      | conditional | perplexity scoring (English-only alternative)                                               |
+| **LayoutLMv3** through LayoutReader (https://huggingface.co/hantian/layoutreader) | CC BY-NC-SA 4.0 | conditional | LayoutReader text extraction (`extract_LytRdr_ALTO_2_TXT.py`) and `/process` on ALTO        |
+| GLM-4v-9b (https://huggingface.co/THUDM/glm-4v-9b)                                | glm-4           | conditional | generative OCR extraction (`extract_LLM_ALTO_2_TXT.py`)                                     |
+| **pypdfium2** (PDFium) — PDF text layers                                          | Apache-2.0 [^p] | conditional | text-lines PDF reading (`text_split.py`, `/process`)                                        |
+| **charset-normalizer** — encoding detection                                       | MIT             | conditional | text-lines non-UTF-8 plain text (`text_split.py`, `/process`)                               |
+| Clef, Clef-Flash, Strands Decider 2B — decision models                            | Apache-2.0      | conditional | decision-model experiments, parked during the AMČR pilot (`tools/decide_lines.py --decide`) |
 
 [^p]: pypdfium2 is dual-licensed Apache-2.0 **or** BSD-3-Clause; `para_licenses` does not parse SPDX `OR`, so it
 is recorded as Apache-2.0 (either is permissive). The text-lines readers use no other licensed component: DOCX,
-XLSX, PPTX, ODF, EPUB, HTML and XML are read with the standard library and lxml, so a text-lines run stays at the
-**CC BY-NC 4.0** baseline.
+XLSX, PPTX, ODF, EPUB, HTML and XML are read with the standard library and lxml.
 
-Because the always-on FastText weights are **CC BY-NC 4.0**, the baseline effective output license for this
-repository is **CC BY-NC 4.0** (non-commercial). Runs that additionally use the LayoutReader method escalate to
-**CC BY-NC-SA 4.0** (non-commercial **and** share-alike), the most restrictive option here. A run that exercised only
-permissive components would resolve to **Apache-2.0**.
+Every run lists the FastText weights, which are **CC BY-NC 4.0** (non-commercial). A run with the LayoutReader method
+also lists LayoutLMv3, **CC BY-NC-SA 4.0** (non-commercial **and** share-alike).
 
 > [!NOTE]
-> The restrictiveness ordering encoded in [para_licenses.py](../../para_licenses.py) is a mechanical engineering
-> approximation, **not legal advice**; unrecognised licenses are treated conservatively as maximally restrictive so a
-> missing entry can never silently relax the recorded output license.
+> Paradata 3.0 has no `license`, `license_url` or `license_detail` field: no licence is calculated
+> ([older records and crates](https://ufal.github.io/atrium-project/ecosystem/licences/#older-records-and-crates)
+> on the hub explains the field older paradata carry).
 
 ## The document record
 
-The per-document record this tool reads and writes — `<doc_id>.document.json`, the pair of the
-paradata above — follows [atrium_document.schema.json](../../atrium_document.schema.json) , schema
-version **`1.0`**. That version is frozen as the hub tag
-[`doc-schema-v1`](https://github.com/ufal/atrium-project/releases/tag/doc-schema-v1)
-(ufal/atrium-project@`544298b`), and it is the baseline this tool implements:
+The per-document record this tool builds and scores, `<doc_id>.document.json`, follows
+[atrium_document.schema.json](../../atrium_document.schema.json), record schema **2.0**. This tool is its builder
+(`atrium_document.RECORD_BUILDER`): it writes `source.origin`, `page_count` and `language`, a `pages[]` row for
+every page of the original (`page_index`, `page`, `content_status`, `canvas`), the `lines[]` (`text`, `bbox`,
+`block`, `text_source`, `bbox_precision`) and `content`, and, as the only scorer, every line's `categ`,
+`quality_score` and `lang` and each page's `quality_score` and `quality_band`.
 
-* [tests/test_schema_freeze.py](../../tests/test_schema_freeze.py) checks this repository's schema
-  against the frozen copy beside it,
-  [atrium_document.schema.doc-schema-v1.json](../../atrium_document.schema.doc-schema-v1.json) : the
-  copy is exactly the tagged file, nothing declared at the freeze has been removed or renamed, and
-  every change made since is registered;
-* all three files, like `atrium_document.py`, are vendored from the hub and kept byte-identical to
-  its `v1` tag by the `para-drift` CI check, so they are never edited in this repository. The hub
-  additionally checks that every record shape the tools write validates under both the frozen and
-  the current schema.
+`doc-schema-v1` stays the frozen, published record schema
+([`doc-schema-v1`](https://github.com/ufal/atrium-project/releases/tag/doc-schema-v1)), and
+[tests/test_schema_freeze.py](../../tests/test_schema_freeze.py) still checks against the frozen copy beside it,
+[atrium_document.schema.doc-schema-v1.json](../../atrium_document.schema.doc-schema-v1.json). 2.0 is published as
+`doc-schema-v2` once the pilot has proven it. The schema files, like `atrium_document.py`, are vendored from
+the hub and kept byte-identical by the `para-drift` CI check, so they are never edited in this repository.
 
-Since v1.10.0-beta every write of this tool that touches `pages` or `lines` (each batch stage, `/process`,
-`/score_record`) also sets the record's `quality_summary` block (atrium-project#73): page and line totals,
-how many pages carry a `quality_score` with their mean, median, min and max, and the lines per `categ`
-(digital-convert's `Garbage` / `Inverted` verdicts included). It is recomputed from the record as written,
-numbers only — no band, no threshold — and nothing in the pipeline reads it to route or refuse a document.
+Every write of this tool that touches `pages` or `lines` (each batch stage, `/process`, `/build_record`,
+`/score_record`, `build_record.py` and `score_record.py`) also sets the record's `quality_summary` block. It holds
+page totals (empty pages counted apart), how many pages carry a `quality_score` with their mean, median, min and max,
+and the lines per `categ`. It is recomputed from the record as written, numbers only, with no band and no threshold.
+Nothing in the pipeline reads it to route or refuse a document.
 
 What may change after the freeze, and what a new major version takes, is in the hub's
 [Freeze & conformance](https://github.com/ufal/atrium-project/blob/main/docs/document_schema.md#freeze--conformance).
-[CITATION.cff](../../CITATION.cff) carries the same reference under `references`.
+[CITATION.cff](../../CITATION.cff) carries the `doc-schema-v1` reference under `references`.

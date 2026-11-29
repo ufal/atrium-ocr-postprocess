@@ -1,7 +1,8 @@
-# Input formats: standards, producers and readers (#31)
+# Input formats: standards, producers and readers
 
 `--method text-lines` accepts any text-bearing file and turns it into an ordered list of **pages**,
-each an ordered list of **lines**. Those lines become the rows of the categorized CSV output: first
+each an ordered list of **lines**. It is a batch method for research collections; in the AMČR pipeline the record
+is built from docproc instead ([usage](usage.md#build-the-record-from-docproc-build_recordpy)). Those lines become the rows of the categorized CSV output: first
 `DOC_LINES_TEXT/<doc>.csv`, then, after Step 4, `DOC_LINE_CATEG/<doc>.csv`. This page is the reference for
 the input formats. [Formats and their standards](#formats-and-their-standards) says which standard
 defines each format, which tools write it and what this repo keeps of it; §1–§8 say what the readers
@@ -30,11 +31,12 @@ character too, how sure the engine was, and sometimes the typography. **Text-bea
 carry text and a logical structure (paragraphs, cells, slides, messages), but no page image and no
 coordinates. Many of them (DOCX, ODT, EPUB, HTML) do not fix pages at all.
 
-This repository keeps the **text** of every format, cut into pages and lines, and each page's
+The text-lines method keeps the **text** of every format, cut into pages and lines, and each page's
 original label (§2). Its outputs keep no coordinates, engine confidences or typography (fonts,
 sizes, bold, italics). The quality score of Step 4 is computed from the text alone. The ALTO
 methods are the exception: LayoutReader orders the lines by their word boxes, and the page statistics
-count ALTO's lines, strings, illustrations and graphics.
+count ALTO's lines, strings, illustrations and graphics. A record built from docproc keeps each line's box
+(`lines[].bbox`).
 
 ### OCR and layout formats
 
@@ -63,8 +65,8 @@ What each of them records, and what this repo keeps:
   order from the boxes, the full form for split words), alto-tools (ALTO order) or GLM (which reads
   the page image again), and count lines, strings, illustrations and graphics per page (Step 2).
   text-lines keeps each `TextLine`'s strings in document order. `page_split.py` splits every ALTO
-  version: it takes the namespace from the root (it used to know only `ns-v3#`, so a v2/v4 file got
-  no pages, until #31 Phase 5), and skips a root that is not a namespaced `<alto>` with its name.
+  version: it takes the namespace from the root, and skips a root that is not a namespaced `<alto>` with its
+  name.
   The engine is named in `Description/OCRProcessing/…/processingSoftware/softwareName`; text-lines
   records a known one as the origin (§6). Tesseract numbers its ALTO pages from 0
   (`PHYSICAL_IMG_NR="0"`), so the ALTO methods' page ids start at 0 for its files.
@@ -97,15 +99,14 @@ What each of them records, and what this repo keeps:
   (block, paragraph, line), joined by spaces; every `page_num` is a page, a blank one too.
   `data_samples/TEXT/CTX000000025.tsv` and `CTX000000026.hocr` are real Tesseract 5.3.4 output of two
   rendered Czech pages (`tools/make_tesseract_samples.py`); its TSV, hOCR, ALTO and searchable PDF of
-  those pages all read, line for line, as Tesseract's own text output (#31 Phase 5).
+  those pages all read, line for line, as Tesseract's own text output.
 * **OCR / Doc-AI JSON.** Each service nests pages, blocks, lines and words its own way and gives
   coordinates in its own shape. Azure: `pages[].lines[].content` with a `polygon` in the page's
   `unit`. Textract: a flat `Blocks` list typed `PAGE`/`LINE`/`WORD` with a relative
   `Geometry.BoundingBox`. docTR: `pages[].blocks[].lines[].words[]` with a relative `geometry`. Google
   Vision: `fullTextAnnotation.pages[].blocks[].paragraphs[].words[].symbols[]`. Kept: json-keys
   splits pages by the page-list and page-tag heuristics of Step 1; both methods then take each text
-  of the page once, at the line (JSON granularity, §2) — json-keys read the whole page file, header
-  and words included, until #31 Phase 5. Checked on four real AWS Textract responses (1–2 pages,
+  of the page once, at the line (JSON granularity, §2). Checked on four real AWS Textract responses (1–2 pages,
   28–74 lines) and Microsoft's Azure `GetAnalyzeDocumentResult` example: both methods give exactly
   the engine's `LINE`s, page by page.
 * **PDF text layer.** The page's content stream places each character at a position in some font.
@@ -127,11 +128,11 @@ What each of them records, and what this repo keeps:
   `sourceDoc` are skipped, and token annotations and boxes are not kept. A TEITOK file that
   nlp-enrich wrote is read back into the pages nlp-enrich's own readers count.
 
-**Where the coordinates go.** This repo writes text only. The page geometry that a TEITOK file shows
-over the page image comes from atrium-nlp-enrich. Its writer reads the ALTO file itself
-(`INPUT_ALTO_DIR`) or a flexiconv conversion of ALTO, PAGE XML or hOCR (`api_flexiconv.sh`). The
-boxes of ABBYY FineReader XML, DjVuXML, Tesseract TSV and OCR JSON reach no ATRIUM output. When a
-TEITOK view over the page image is wanted, export ALTO, PAGE XML or hOCR from the engine as well.
+**Where the coordinates go.** In the AMČR pipeline the record's lines carry the boxes docproc gives them, and
+nlp-enrich draws the TEITOK file's page geometry from the record. For research inputs read by text-lines, which
+writes text only, nlp-enrich's writer can read an ALTO file itself (`INPUT_ALTO_DIR`) or a flexiconv conversion of
+ALTO, PAGE XML or hOCR (`api_flexiconv.sh`). The boxes of ABBYY FineReader XML, DjVuXML, Tesseract TSV and OCR JSON
+reach no ATRIUM output.
 
 ### Text-bearing documents
 
@@ -212,7 +213,7 @@ starts with `<` and is not well-formed XML is read as plain text (noted
 | PDF                  | PDF page (label = the PDF's page label, else its number)                                                                                                                                                    | text-layer line, in PDFium's order                                                                                                                                                                                                                                            | **pypdfium2**  |
 | DOCX                 | explicit page break, `pageBreakBefore`, non-continuous section break; in `auto` mode also Word's rendered breaks                                                                                            | paragraph (`w:br`/`w:cr` split it); table cells row by row; text boxes after their anchor paragraph; footnotes and endnotes per `NOTES` (below)                                                                                                                               | zipfile + lxml |
 | ODT                  | `fo:break-before/after="page"` paragraph styles; in `auto` mode also `text:soft-page-break`                                                                                                                 | paragraph / heading (`text:line-break` splits it); table cells; `text:note` per `NOTES`                                                                                                                                                                                       | zipfile + lxml |
-| XLSX / ODS           | sheet, in workbook order (label = sheet name); hidden sheets too (counted)                                                                                                                                  | row: its text cells joined by tab; numbers, dates, booleans (and ODS comments) dropped                                                                                                                                                                                        | zipfile + lxml |
+| XLSX / ODS           | sheet, in workbook order (label = sheet name); hidden sheets too (counted)                                                                                                                                  | row: its non-empty cells joined by tab. ODS: every cell as the sheet displays it (`1,5`, `15.3.2021`), comments dropped; a typed cell without displayed text keeps its stored value. XLSX: text cells only (digital-convert reads an XLSX through LibreOffice)                | zipfile + lxml |
 | PPTX / ODP           | slide, in presentation order; hidden slides too (counted)                                                                                                                                                   | paragraph                                                                                                                                                                                                                                                                     | zipfile + lxml |
 | EPUB                 | spine chapter (label = file stem)                                                                                                                                                                           | as HTML                                                                                                                                                                                                                                                                       | zipfile + lxml |
 | RTF                  | `\page`                                                                                                                                                                                                     | `\par`, `\line`, `\row`; `\cell` → tab; header/footer/footnote/picture/field-instruction groups skipped; `\'xx` decoded with the current font's `\fcharsetN`/`\cpgN`, else `\ansicpgN`; `\u` surrogate pairs combined                                                         | stdlib         |
@@ -235,8 +236,8 @@ or TXT per scan) becomes one multi-page document. Export metadata (`mets.xml`, `
 are ignored. When one page is exported in several formats (`page/0001.xml` and `alto/0001.xml`),
 the first of PAGE XML, ALTO, ABBYY, hOCR, DjVu, Tesseract TSV, TEI, JSON, … TXT is read and the others
 are counted. PDFs and nested containers are not read inside a bundle (a PDF is only read in its
-isolated process); a member that fails is skipped and named in the notes, and the document is
-`partial`. Page labels are the member paths relative to their common folder, without the extension
+isolated process); a member that fails is skipped and named in the notes, and the document fails
+(`content_lost`, below). Page labels are the member paths relative to their common folder, without the extension
 (`0001`, or `0001/2` for the second page of a multi-page member). Member names are never used as
 paths, so `../` entries cannot escape.
 
@@ -247,8 +248,8 @@ page label, JSON page number, bundle member …) is kept in `pages_report.csv` a
   ABBYY, DjVu, Tesseract TSV, every TEI `<pb/>`, every slide. Page numbers stay faithful to the source.
 * a blank form-feed section, or a blank DOCX/ODT page between two breaks, is kept; a trailing one is
   not, and there is never a blank first page before the first break.
-* a block without text (a sheet with only numbers, a JSON child or JSONL record with only ids, an
-  EPUB chapter or e-mail without text) is not a page.
+* a block without text (an empty sheet, an XLSX sheet with only numbers, a JSON child or JSONL
+  record with only ids, an EPUB chapter or e-mail without text) is not a page.
 
 **Page ids.** text-lines numbers pages 1..N in reading order, for every format. The ALTO and JSON
 methods (`page_split.py`) name ALTO pages by `PHYSICAL_IMG_NR` and JSON pages by their page number.
@@ -296,7 +297,7 @@ footers are not read; the parts that hold text are counted (`headers_footers_not
 
 `extract_TEXT_2_TXT.py`, and the service, then apply `shape_lines()`:
 * blank lines are dropped (`KEEP_BLANK_LINES = false`), because `classify_TEXT` would score each one
-  as an `Empty` row.
+  as an `Empty` row; with `true`, each is kept as one, numbered with the rest, on both paths.
 * lines over `MAX_LINE_CHARS` (1000) are wrapped at a word boundary, and hard-split when there is
   none. The perplexity batch pads every line to the longest one in the batch, so one 30,000-character
   paragraph would cost the whole batch.
@@ -323,7 +324,10 @@ encoding used is reported per file. The stats stage decodes page files with the 
 
 Each file is processed on its own, and a failure costs only that file. It gets a row in
 `ingest_report.csv` with its reason code, a `skipped_files_detail` entry in paradata, and the run
-continues. A file that was read but may have lost text is `partial` (below): written and processed
+continues. A file read with content left out (records, rows, members, messages or pages skipped, a cell's
+text missing, repeated cells capped: `document_hook.CONTENT_LOSS_NOTES`) fails with `content_lost`, as the
+service's 422, so nothing of it is written (D13, atrium-project#84). A file whose text may only be altered
+(recovered XML, replaced or dropped characters, an unbalanced quote) is `partial` (below): written and processed
 downstream, its reasons listed. `--strict` (or `STRICT = true`) makes `text_split.py` exit 1 if any
 file failed or was read partially, and `extract_TEXT_2_TXT.py` exit 1 if a page or a document record
 failed; `--no-strict` overrides the config, and `run_pipeline.py` passes either flag through. A
@@ -340,13 +344,13 @@ strict failure stops the pipeline after that stage.
 | `MAX_LINES_PER_PAGE` | 100000  | a real page over it is refused; a block over it (a sheet, a JSON child, a form-feed section) continues on pages labelled `<label>+1`, `+2`, … |
 | `READER_TIMEOUT_S`   | 300     | a PDF that hangs PDFium. PDFs are read in a **separate process**, so a crash or hang costs one file (`timeout`, `reader_crashed`)             |
 
-Each of these keys is also an environment setting (atrium-project#53): `ATRIUM_TEXT_INGEST_<KEY>`, e.g.
+Each of these keys is also an environment setting: `ATRIUM_TEXT_INGEST_<KEY>`, e.g.
 `ATRIUM_TEXT_INGEST_MAX_PAGES=500`. The variable wins over the config file, the file over the default above; a
 malformed value stops the run or the service naming it. The service reports every cap's current value in
-`GET /info` (`limits`; `limits_meta` names the variable and where the value came from). Two reader caps that
-used to be fixed are settings too, not config keys: `ATRIUM_TEXT_INGEST_ODF_REPEAT_CAP` (100 — repeats of one
-ODS/ODT cell or row read, noted `sheet_repeat_capped`) and `ATRIUM_TEXT_INGEST_PDF_OBJECT_CAP` (20000 — objects
-of a PDF page scanned for its text layer, noted `pdf_objects_capped`).
+`GET /info` (`limits`; `limits_meta` names the variable and where the value came from). A reader cap that
+used to be fixed is a setting too, not a config key: `ATRIUM_TEXT_INGEST_ODF_REPEAT_CAP` (100, the repeats of one
+ODS/ODT cell or row read). Past it the batch fails the file (`content_lost`, `sheet_repeat_capped` in its
+notes), and the service refuses it (422 `limit_exceeded`). A PDF page's text layer is judged on all its objects.
 
 XML is parsed without entity resolution, DTD loading or network access, and with libxml2's size and
 depth limits on. A document that declares entities is refused (`xml_entity_declaration`). Broken XML
@@ -359,9 +363,10 @@ fine).
 Input discovery is conservative. Only regular files at the top level of the input directory are
 read. Symbolic links, FIFOs/devices, subdirectories, hidden files, Office lock files (`~$…`,
 `.~lock.…#`) and OS metadata (`._*`, `Thumbs.db`, `desktop.ini`) are listed as `ignored`.
-Document ids come from `canonical_doc_id()` (hub-shared), so `report.v2.pdf` and `report.txt.gz`
-become `report`. Two files that map to the same id (case-insensitively) are a `doc_id_collision`: the
-first in sorted order wins and the other is refused, never silently overwritten.
+Document ids come from `canonical_doc_id()` (hub-shared): a known suffix is stripped
+(`CTX000000001.alto.xml` → `CTX000000001`, `report.v2.pdf` → `report.v2`), and a compressed name keeps the part
+before its first dot (`report.txt.gz` → `report`). Two files that map to the same id (case-insensitively) are a
+`doc_id_collision`: the first in sorted order wins and the other is refused, never silently overwritten.
 
 **Output directories.** Each document's pages are written into `.tmp-<doc>/`, the previous `<doc>/` is
 renamed aside to `.old-<doc>/`, the new one renamed in, and the old one removed; the document record
@@ -374,29 +379,30 @@ stages never read pages its report calls failed. Pages of an input that was dele
 directory, and of a collision's loser, are left as they are. A page whose text did not change keeps its file time
 through the swap, and `extract_TEXT_2_TXT.py` rewrites a page only when its text changed: the extract and
 classify stages resume by file time (an output is current while it is at least as new as its inputs), so a
-full re-run over unchanged inputs skips them again, and a changed page is processed again (#31 Phase 5).
+full re-run over unchanged inputs skips them again, and a changed page is processed again.
 
 ### Reports
 
 `ingest_report.csv`, one row per input file:
 
-| Column                                              | Content                                                                                             |
-|-----------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `filename`, `doc_id`                                | the input file and its document id                                                                  |
-| `status`                                            | `ok`; `partial` (read, with a possible loss); `error` (refused or failed); `ignored` (not read, §4) |
-| `reason`                                            | `error`: the reason code; `partial`: the lossy notes, `;`-joined; `ignored`: why, in words          |
-| `kind`, `media_type`, `encoding`                    | the detected format (§1), its media type, the text encoding used                                    |
-| `pages`, `lines`, `chars`                           | counts of the pages written and their non-blank lines and characters                                |
-| `pages_no_text`, `pages_garbled`, `pages_ocr_layer` | pages without a text line; PDF pages whose text layer is `garbled` / `ocr`                          |
-| `origin`, `sha256`                                  | the `source.origin` recorded (§6) and the file's SHA-256                                            |
-| `notes`                                             | the reader's notes and the stage's own, `; `-joined                                                 |
+| Column                                              | Content                                                                                                                |
+|-----------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
+| `filename`, `doc_id`                                | the input file and its document id                                                                                     |
+| `status`                                            | `ok`; `partial` (read, text possibly altered); `error` (refused, failed or content left out); `ignored` (not read, §4) |
+| `reason`                                            | `error`: the reason code; `partial`: the lossy notes, `;`-joined; `ignored`: why, in words                             |
+| `kind`, `media_type`, `encoding`                    | the detected format (§1), its media type, the text encoding used                                                       |
+| `pages`, `lines`, `chars`                           | counts of the pages written and their non-blank lines and characters                                                   |
+| `pages_no_text`, `pages_garbled`, `pages_ocr_layer` | pages without a text line; PDF pages whose text layer is `garbled` / `ocr`                                             |
+| `origin`, `sha512`                                  | the origin resolved (§6), in the input's own spelling, and the file's SHA-512                                          |
+| `notes`                                             | the reader's notes and the stage's own, `; `-joined                                                                    |
 
 The lossy notes are `xml_recovered`, `decode_replacement`, `jsonl_bad_records=N`,
 `csv_unbalanced_quote` (a stray `"`: re-read without quoting), `tsv_bad_rows=N`,
 `xlsx_bad_shared_string`, `sheet_repeat_capped` (an ODS repeat over 100), `zip_members_skipped=N`,
 `epub_spine_skipped=N`, `email_bad_messages=N`, `lone_surrogates_dropped=N`, and the page flag
 `page_load_failed`. Everything else in `notes` is informational (`encoding_detected`,
-`decompressed:gzip`, `bundle_members=N`, `docx_footnotes=N`, `xlsx_hidden_sheets=N`, …).
+`decompressed:gzip`, `bundle_members=N`, `docx_footnotes=N`, `xlsx_hidden_sheets=N`,
+`ods_values_as_stored=N`, …).
 
 `pages_report.csv`, one row per written page: `file`, `page` (1..N), `page_label`, `text_layer` and
 `needs_ocr_reason` (PDF, §5), `lines` (non-blank), `images` (PDF image objects) and `flags`
@@ -406,12 +412,10 @@ The lossy notes are `xml_recovered`, `decode_replacement`, `jsonl_bad_records=N`
 
 The HTTP column is the status the service answers with (§7). Every error body is
 `{"status", "reason", "detail"}` with `detail` starting with the code; the limit codes answer with
-`reason: "limit_exceeded"` and a `limit` member naming the setting (atrium-project#53 — `too_large` and
-`zip_limits_exceeded` were 422 before; they are refusals of an input over a limit, so 413 now).
-Since atrium-project#32 round 2 the four "not a kind this service reads" codes answer 415 with the
-registered `reason: "unsupported_media_type"` (400 with `reason: null` before) and an `accepted` list,
-`dependency_missing` answers 501 (the deployment's gap, not the file's; a 400 before), and every refusal
-but a named limit also carries its code as `cause`.
+`reason: "limit_exceeded"` and a `limit` member naming the setting (`too_large` and `zip_limits_exceeded` are
+refusals of an input over a limit, so 413). The four "not a kind this service reads" codes answer 415 with the
+registered `reason: "unsupported_media_type"` and an `accepted` list, `dependency_missing` answers 501 (the
+deployment's gap, not the file's), and every refusal but a named limit also carries its code as `cause`.
 
 | Code                                  | Meaning                                                                                                                          | HTTP |
 |---------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|------|
@@ -446,69 +450,54 @@ but a named limit also carries its code as `cause`.
 | `digital`    | anything else                                                                               | born-digital text                                             |
 
 A garbled layer is still extracted, because its lines are exactly what the categorizer is meant to
-flag as `Trash`. A document whose text-bearing pages are mostly `ocr` gets `source.origin`
-`ocr:pdf-text-layer`; any other PDF gets `digital-born-pdf`. PDFium returns text in content-stream
-order, so multi-column pages are not re-ordered (no column detection). digital-convert's `digital_to_json`
-does detect columns since its #18, so for a born-digital PDF the record's `lines[]` (written by that
-converter, the plane's originator) follow the columns, while this repo's line tables follow the
-content stream. Both ratio thresholds must lie in [0, 1].
+flag as `Trash`. A document whose text-bearing pages are mostly `ocr` gets the origin
+`ocr:pdf-text-layer` (`atr` in the record); any other PDF gets `digital-born-pdf` (`digital`). PDFium returns text
+in content-stream order, so multi-column pages are not re-ordered (no column detection). In the AMČR pipeline a
+born-digital PDF's record is built from digital-convert's docproc, whose reading order follows the columns
+(`build_record.py`). Both ratio thresholds must lie in [0, 1].
 
 The `flags` column reports what the text layer looks like. The flags never set a category, since the
 categories stay classify's and the shared vocabulary keeps the tools' category sets apart. The
-`mojibake_cp1252` test is the same one digital-convert's `digital_to_json` applies to a line before calling
-it `Garbage` (same thresholds, same letter evidence, since its #18):
+`mojibake_cp1252` test is the same one digital-convert's `digital_to_json` applies to a line before flagging
+it `decode:garbled` in its docproc (same thresholds, same letter evidence):
 
 | Flag                                 | Set when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 |--------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `mojibake_cp1252`                    | at least 20% of a page's lines read like CP1250 Czech decoded as CP1252 (`sondì èíslo`). The confusion table is derived from the two codecs, as in digital-convert's `digital_to_json`; a line needs two misread characters or under 90% clean letters, a Czech letter both code pages share (á í ú ý š ž), no letter only Western text has (à ê û œ), and a clean CP1252 round trip, so French or Italian text is not flagged. Any kind; the note `mojibake_cp1252_pages=N` counts them |
 | `mirrored_text=N` / `rotated_text=N` | PDF: N text objects whose matrix (composed with its form XObjects) mirrors the text (a negative scale; 180° counts as mirrored) or turns it by more than about 1°                                                                                                                                                                                                                                                                                                                        |
-| `page_load_failed`                   | PDF: PDFium could not load the page (lossy: `partial`)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `page_load_failed`                   | PDF: PDFium could not load the page (content left out: the document fails, `content_lost`)                                                                                                                                                                                                                                                                                                                                                                                               |
 | `overflow`                           | a continuation page of a block over `MAX_LINES_PER_PAGE`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## 6. Provenance: `source.origin`
 
-With `[DOCUMENT].JSON_DIR` set, `text_split.py` writes the record's `source`: `sha256`, `filename`,
+With `[DOCUMENT].JSON_DIR` set, `text_split.py` writes the record's `source`: `sha512`, `filename`,
 `media_type`, `origin`, and `page_count` for formats with real pages only (PDF, ALTO, PAGE XML,
 hOCR, ABBYY, DjVu, Tesseract TSV, a bundle of such pages). A DOCX or ODT has no page count of its
-own: its pages are the breaks a reader chooses to count. Since its #18, digital-convert counts DOCX pages
-with the same rules as `PAGE_BREAKS = auto` here, but each tool's setting can differ, and
-`set_source()` keeps the first writer's value. So the count is left to the positional plane's
-originator, which for a born-digital DOCX is digital-convert. The origin is **truthful per class**:
+own: its pages are the breaks a reader chooses to count, and `set_source()` keeps the first writer's value. The
+origin is **truthful per class**. The record holds it as `digital`, `atr` or `legacy`
+(`document_hook.record_origin()`), and each line written gets the matching `text_source`; the ingest report keeps the
+input's own spelling:
 
-| Class                      | Formats                                                                                                                  | Default origin                                                                                                                                                                                              | Positional blocks written by this repo |
-|----------------------------|--------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------|
-| OCR output                 | ALTO, PAGE XML, hOCR, ABBYY FineReader XML, DjVuXML, Tesseract TSV, PDF with an OCR layer; a ZIP bundle of one such kind | `ABBYY-ALTO`, `ocr:page-xml`, `ocr:hocr`, `ocr:abbyy-finereader`, `ocr:djvu`, `ocr:tesseract`, `ocr:pdf-text-layer`; for ALTO and hOCR the engine the file names, when known (below); the bundle's members' | yes                                    |
-| text of unknown provenance | TXT, Markdown, CSV/TSV, JSON/JSONL, TEI, other XML, SRT/VTT; a bundle of mixed kinds                                     | `ocr:generic` (as json-keys)                                                                                                                                                                                | yes                                    |
-| born-digital               | DOCX, ODT/ODS/ODP, XLSX, PPTX, EPUB, RTF, plain HTML, visible-text PDF, EML/MBOX                                         | `digital-born-<kind>`                                                                                                                                                                                       | **no**: `source` only                  |
+| Class                      | Formats                                                                                                                  | Default origin                                                                                                                                                                                              | In the record                  |
+|----------------------------|--------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------|
+| OCR output                 | ALTO, PAGE XML, hOCR, ABBYY FineReader XML, DjVuXML, Tesseract TSV, PDF with an OCR layer; a ZIP bundle of one such kind | `ABBYY-ALTO`, `ocr:page-xml`, `ocr:hocr`, `ocr:abbyy-finereader`, `ocr:djvu`, `ocr:tesseract`, `ocr:pdf-text-layer`; for ALTO and hOCR the engine the file names, when known (below); the bundle's members' | `legacy` (`ABBYY-ALTO`), `atr` |
+| text of unknown provenance | TXT, Markdown, CSV/TSV, JSON/JSONL, TEI, other XML, SRT/VTT; a bundle of mixed kinds                                     | `ocr:generic` (as json-keys)                                                                                                                                                                                | `atr`                          |
+| born-digital               | DOCX, ODT/ODS/ODP, XLSX, PPTX, EPUB, RTF, plain HTML, visible-text PDF, EML/MBOX                                         | `digital-born-<kind>`                                                                                                                                                                                       | `digital`                      |
 
-A `digital-born-*` origin authorises **digital-convert** to originate the record's
-`pages`/`content`/`lines`/`tables` (`atrium_document` §1a), and the hub's digital end-to-end test
-asserts that ocr-postprocess does not write them. The shared check only *warns* when it is not
-strict. `document_hook.write_document_block()` therefore holds those blocks back for every stage of
-this repo, including the unchanged `classify_TEXT` and `aggregate_STAT`, with one warning per
-document. The exception is the pages the record flags with digital-convert's own
-`pages[].needs_ocr`, which ask for exactly this repo's pass: since W4 (atrium-digital-convert#4)
-those pages are written page by page — their lines replaced, the page keys mapped through
-`pages[].page_index` — and no other page, `content`, `tables` or OCR-input `source` is. The
-categorized CSV outputs are produced either way; with a record configured, the ingest report notes `born-digital origin: the document record gets
-source only`.
+This tool is the record builder and writes the positional blocks of every class. In the AMČR pipeline the record
+of a born-digital document is built from digital-convert's docproc (`build_record.py`), and so is a mixed document,
+from the ATR's docproc and digital-convert's (`docproc_merge.py`).
 
-**The engine an OCR file names** (#31 Phase 5). ALTO's
+**The engine an OCR file names.** ALTO's
 `Description/OCRProcessing/…/processingSoftware/softwareName` (or `softwareCreator`) and hOCR's
 `<meta name="ocr-system">` name the engine that wrote the file. When it is one this repo knows —
 Tesseract → `ocr:tesseract`, PERO → `ocr:pero`, Kraken → `ocr:kraken`, Transkribus →
 `ocr:transkribus`, eScriptorium → `ocr:escriptorium`, OCR-D → `ocr:ocrd`, Calamari → `ocr:calamari`,
 ABBYY/FineReader → `ABBYY-ALTO` — that is the default origin; any other name keeps the format's
-default. A real Tesseract ALTO used to be recorded as `ABBYY-ALTO`. A ZIP bundle takes its members'
+default. A ZIP bundle takes its members'
 origin when they agree. The ALTO methods (`page_split.py`) keep `ABBYY-ALTO`.
 
-digital-convert reads PDF and DOCX, and since its v1.1.0-beta ODT, ODS, XLSX and RTF (with this
-repository's `text_formats.py`, which it vendors) and DOC/XLS (through LibreOffice). For the other
-born-digital kinds (PPTX, ODP, EPUB, HTML, e-mail) nothing in the ecosystem writes the positional plane
-yet, and the note says so (`document_hook.DIGITAL_CONVERT_KINDS`). The hub keeps its `digital-born…` prefix as is,
-by decision (2026-09-25): narrowing it would change the §1a contract for all five repos, and the
-per-kind override below is the per-site answer. `[DOCUMENT].SOURCE_ORIGIN_BY_KIND` lets an
-operator state, per kind, what the files really are:
+`[DOCUMENT].SOURCE_ORIGIN_BY_KIND` lets an operator state, per kind, what the files really are:
 
 ```ini
 [DOCUMENT]
@@ -519,11 +508,11 @@ Precedence: `--source-origin` > the `DOCUMENT_SOURCE_ORIGIN` env var > `SOURCE_O
 document's kind > `[DOCUMENT].SOURCE_ORIGIN` > the truthful default. The flag and the env var are
 per-run statements about every input, so they win over the config; within the config the per-kind
 entry is the more specific one. Kinds are those of §1 (`text_formats.READERS`). An unknown kind, a
-kind given twice, an empty value, or an origin no originator claims (`ocr:…`, `vlm:…`, `ABBYY-ALTO`,
-`digital-born-…`) stops the run with exit 2. **Keep it truthful.** `source.origin` is provenance
+kind given twice, an empty value, or an origin that matches no known prefix (`ocr:…`, `vlm:…`, `ABBYY-ALTO`,
+`digital-born-…`) stops the run with exit 2. **Keep it truthful.** `source.origin` and `text_source` are provenance
 that other tools read, so use it when the files of that kind really are OCR or transcription
-exports (a spreadsheet of transcribed lines, an OCR engine's DOCX export), not only to unlock the
-blocks. A `pdf = …` entry overrides the per-document text-layer test.
+exports (a spreadsheet of transcribed lines, an OCR engine's DOCX export). A `pdf = …` entry overrides the
+per-document text-layer test.
 
 ## 7. The API service
 
@@ -531,25 +520,28 @@ blocks. A `pdf = …` entry overrides the per-document text-layer test.
 `.xml` and every other extension from the bytes: an uncompressed ALTO root keeps the ALTO path;
 anything else readable, a compressed ALTO included, is a `document`. Documents are read with
 `read_document_isolated()` and shaped with `shape_lines()`, the same code as the batch method, and
-classified page by page in batches of `PPL_BATCH_LINES` (32) lines. Each result line carries `page`/`page_label`, and
-`line_num` restarts per page. A `.txt` upload keeps its `plain_text` response, but it is decoded and
-shaped like the batch path (any common encoding, cp1250 first).
+classified page by page in batches of `PPL_BATCH_LINES` (32) lines. Each result line carries `page_index`/`page`, and
+`line` restarts per page. A `.txt` upload keeps its `plain_text` response, but it is decoded and
+shaped like the batch path (any common encoding, cp1250 first), and a form feed starts a page there too; a
+`.json` upload is paged by `page_split.json_pages`, the batch split's own function.
 
 The readers use the config's `[TEXT_INGEST]` settings and `[DOCUMENT].SOURCE_ORIGIN(_BY_KIND)`, read
-from `LANGID_CONFIG` once at start-up; a malformed value fails the start. Blank lines are always
-dropped here (`KEEP_BLANK_LINES` and `STRICT` are batch-only), and the `DOCUMENT_SOURCE_ORIGIN` env
-var is not read. Errors name the reason code: `415` `unsupported_media_type` for a file of a kind this
-service does not read (a `400` before atrium-project#32 round 2), `422` for a supported kind that cannot
-be read, a document without a single text line included (`no_text`), and `501` when a reader's optional
-dependency is not installed; the HTTP column of §4 lists them. Born-digital uploads do not accrete into
-the record sent as `document_json` (or under its deprecated name `document_record`).
+from `LANGID_CONFIG` once at start-up; a malformed value fails the start. `KEEP_BLANK_LINES` applies
+here as on the batch path, `STRICT` is batch-only, and the `DOCUMENT_SOURCE_ORIGIN` env var is not read. Errors
+name the reason code: `415` `unsupported_media_type` for a file of a kind this service does not read, `422` for a
+supported kind that cannot be read, a document without a single text line included (`no_text`), and `501` when a
+reader's optional dependency is not installed; the HTTP column of §4 lists them. A read that left content out is
+refused as on the batch path (422 `content_lost`; `sheet_repeat_capped` and a ZIP member over `MAX_FILE_MB` as
+422 `limit_exceeded`); a read whose text may only be altered, which the batch marks `partial`, answers 200. A born-digital upload's lines accrete into the record
+sent as `document_json` (or under its deprecated name `document_record`) like any other's, with
+`text_source: text-layer`.
 
 ## 8. Known limitations
 
 * The ALTO methods: a namespace-less ALTO file, and any other `.xml` in the ALTO input directory
   (PAGE XML, TEI), is skipped by `page_split.py` with its root named, and gets no page files and no
-  document record; the run goes on. Read such files with text-lines, or through the service. (Every
-  namespaced ALTO version is split since #31 Phase 5.) The ALTO methods keep `ABBYY-ALTO` as the
+  document record; the run goes on. Read such files with text-lines, or through the service. The ALTO methods
+  keep `ABBYY-ALTO` as the
   default origin whatever engine the file names; set `SOURCE_ORIGIN = ocr:<engine>` for other exports.
 * The alto-tools extractor joins a line that ends in `-`, `–` or `—` with the next one and drops the
   dash (unchanged ALTO behaviour), so a page footer such as `— 1—` loses its last dash there.
@@ -557,8 +549,11 @@ the record sent as `document_json` (or under its deprecated name `document_recor
   Annotations and form fields are not read. A page's `/Rotate` is not part of `rotated_text`.
 * DOCX/ODT: style-inherited page breaks, headers/footers and comments are not read (headers and
   footers are counted). Charts, SmartArt and embedded objects are not read.
-* XLSX/ODS: formulas contribute their cached text result only; numbers and dates are not text lines.
-  PPTX speaker notes are not read.
+* ODS: every non-empty cell is read as the sheet displays it, a formula as its cached result.
+* XLSX: formulas contribute their cached text result only; numbers, dates and booleans are not read
+  here, since an XLSX stores raw values and a number format. atrium-digital-convert reads an XLSX
+  through LibreOffice as ODS, for the values as the sheet displays them.
+* PPTX: speaker notes are not read.
 * CSV/TSV without a recognised text column: the header row is a line too.
 * JSON that exports only words or characters without a line level (Google Vision's symbols) gives
   one line per word or character.
@@ -568,10 +563,8 @@ the record sent as `document_json` (or under its deprecated name `document_recor
   inside them, and `.tar.*`, 7z, RAR and zstd are refused.
 * `mojibake_cp1252` is deliberately conservative and Czech-only; text encoded with a base-14 PDF font
   (`ZprÆva`, `(cid:236)`) is not flagged.
-* `canonical_doc_id()` (hub-shared) strips a known suffix and otherwise truncates a multi-dot name at
-  the first dot. Until the hub's `KNOWN_PIPELINE_SUFFIXES` carries the text-lines suffixes (`.pdf`,
-  `.docx`, … — delivered with #31 Phase 5, active once the hub's `v1` is re-vendored), `scan.2019.pdf`
-  is `scan`, so `report.v1.docx` and `report.v2.docx` collide; collisions are refused rather than
-  merged. Compressed names keep the first-dot answer (`x.txt.gz` → `x`).
+* `canonical_doc_id()` (hub-shared) strips a known suffix (`.pdf`, `.docx`, `.alto.xml`, …) and otherwise cuts a
+  multi-dot name at its first dot, so a compressed name keeps the part before it (`x.txt.gz` → `x`). Two files that
+  map to one id are refused rather than merged.
 * `.doc`, `.xls`, `.ppt`, `.pages`, `.wpd`, `.xlsb` and images are refused with a reason, not
   converted.

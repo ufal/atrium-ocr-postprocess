@@ -17,9 +17,9 @@ Categories Outputted:
 Those five, and only those five, are what this module writes into `lines[].categ`.
 They are bound to the CATEG_* label constants below (collected in
 CATEGORIES_EMITTED) and cross-checked at import time against the hub registry,
-atrium_vocab.LINE_CATEGORY_ORIGINATORS["alto-postprocess"]. The same block's other
-authorised originator, digital-convert, emits a DISJOINT set ({Garbage, Inverted});
-that is deliberate and is not drift to reconcile.
+atrium_vocab.LINE_CATEGORY_ORIGINATORS["alto-postprocess"], this tool's alone since
+doc-schema-v2. digital-convert's decode verdicts (`decode:garbled`, `decode:inverted`)
+are a system apart, flags on docproc lines (the `decode-verdict` scheme), never a category.
 """
 
 import configparser
@@ -49,11 +49,11 @@ _EMPTY_LEXICON: Mapping[str, int] = MappingProxyType({})
 #     re-ordered vendored copy of atrium_vocab.py silently change what the
 #     pipeline outputs -- the registry is a description of behaviour, not a knob
 #     that steers it;
-#   * `lines[].categ` has a SECOND authorised originator (`digital-convert`,
-#     atrium-digital-convert) which emits {Garbage, Inverted}. The two sets are
-#     disjoint ON PURPOSE -- one is an OCR verdict over a rendered image, the
-#     other a decode-sanity verdict over an embedded text layer -- so "align the
-#     two" is never the fix for a disagreement found here.
+#   * digital-convert's decode verdicts are NOT categories: since doc-schema-v2
+#     they are docproc line flags (`decode:garbled`, `decode:inverted`; the
+#     shared `decode-verdict` scheme), a verdict on the characters, apart from
+#     this module's verdict on the text (D18 rules 2 and 3), so "align the two"
+#     is never the fix for a disagreement found here.
 #
 # The registry's role is therefore advisory only: the check below reports a drift
 # between this file and the hub declaration and then gets out of the way. See
@@ -1307,6 +1307,64 @@ def parse_line_splits(line_text: str) -> tuple[str, str, str]:
 
     merged_text = re.sub(pattern, replace_match, clean_line)
     return merged_text, last_prefix, last_suffix
+
+
+#: The hyphens an alto-tools line can end with, a word split there (join_hyphenated_lines).
+HYPHEN_VARIATIONS = ("-", "\xad", "\u2013", "\u2014")
+
+
+def join_hyphenated_lines(text: str) -> str:
+    """Join words split by a trailing hyphen at a line break into their full form.
+
+    A line whose last non-space character is one of HYPHEN_VARIATIONS is merged
+    with the following line: the hyphen is dropped and the two fragments are
+    concatenated with no space. Lines without a trailing hyphen keep their break.
+
+    The page text of `--method alto-tools` (extract_ALTO_2_TXT.py) and of the service's
+    `reading_order=alto` (service/text_inference.py), both from the vendored alto-tools
+    extraction (atrium-project#72).
+    """
+    raw_lines = text.splitlines()
+    out_lines: list[str] = []
+    carry = ""
+    for line in raw_lines:
+        stripped = line.rstrip()
+        if stripped and stripped[-1] in HYPHEN_VARIATIONS:
+            # Drop the hyphen and hold the fragment to fuse with the next line.
+            carry += stripped[:-1]
+            continue
+        out_lines.append(carry + line)
+        carry = ""
+    if carry:
+        out_lines.append(carry)
+    return "\n".join(out_lines).strip() + "\n"
+
+
+def merge_split_words(lines) -> list[tuple[str, str, str]]:
+    """Join the words an extraction split across line ends: one `(text, split_ws, split_we)` per line.
+
+    The ALTO extraction marks a hyphenated word as `prefix- {fullword}` (`parse_line_splits`);
+    the line that holds the prefix gets the whole word, and the next line loses the suffix it
+    started with. `split_ws` is the prefix a line ended with, `split_we` the suffix taken off its
+    start. One answer per line, in order, none dropped: a line left empty stays an empty line.
+
+    The one procedure of the batch pipeline (`classify_TEXT.py`, every method) and of the service
+    (`service/text_inference.py`, every upload kind), so a page's lines read the same through
+    either (atrium-project#72, the service–CLI alignment).
+    """
+    resolved: list[tuple[str, str, str]] = []
+    expected_incoming_suffix = ""
+    for line in lines:
+        merged_text, outgoing_prefix, outgoing_suffix = parse_line_splits(line)
+        split_we = ""
+        if expected_incoming_suffix:
+            stripped = merged_text.lstrip()
+            if stripped.startswith(expected_incoming_suffix):
+                merged_text = merged_text.replace(expected_incoming_suffix, "", 1).strip()
+                split_we = expected_incoming_suffix
+        expected_incoming_suffix = outgoing_suffix
+        resolved.append((merged_text, outgoing_prefix, split_we))
+    return resolved
 
 
 # ---------------------------------------------------------------------------

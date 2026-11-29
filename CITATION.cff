@@ -1,21 +1,40 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "ATRIUM's OCR-output postprocessor: a tool to extract contents, fix word splits, and categorize textlines by language & severity of OCR errors, for ALTO XML and other OCR and text-bearing formats."
-version: "1.12.1-beta"
-date-released: "2026-10-20"
+title: "ATRIUM ocr-postprocess"
+abstract: >-
+  ocr-postprocess reads the text that text recognition (OCR) produced from scanned documents, or the
+  text of other files, and splits it into lines in reading order. It gives every line a language and a
+  quality category, so that readable text can go on to language processing, while lines that need
+  correcting and pages that need another recognition pass can be found.
+keywords:
+  - "OCR post-processing"
+  - "historical documents"
+  - "reading order"
+  - "OCR quality estimation"
+  - "language identification"
+version: "2.0.0-beta"
+date-released: "2026-11-28"
 authors:
   - family-names: "Lutsai"
     given-names: "Kateryna"
     orcid: https://orcid.org/0009-0002-4773-2797
-  - family-names: "Straňák"
-    given-names: "Pavel"
-    orcid: https://orcid.org/0000-0002-6895-8536
-  - family-names: "Novák"
-    given-names: "David"
-    orcid: https://orcid.org/0009-0005-8722-0245
+    affiliation: "Charles University, Faculty of Mathematics and Physics, Institute of Formal and Applied Linguistics"
   - family-names: "Křivánková"
     given-names: "Dana"
     orcid: https://orcid.org/0000-0001-5718-9447
+    affiliation: "Czech Academy of Sciences, Institute of Archaeology, Prague"
+  - family-names: "Spáčil"
+    given-names: "David"
+    orcid: https://orcid.org/0009-0002-8856-2501
+    affiliation: "Czech Academy of Sciences, Institute of Archaeology, Brno"
+  - family-names: "Novák"
+    given-names: "David"
+    orcid: https://orcid.org/0000-0001-6592-6291
+    affiliation: "Czech Academy of Sciences, Institute of Archaeology, Prague"
+  - family-names: "Straňák"
+    given-names: "Pavel"
+    orcid: https://orcid.org/0000-0002-6895-8536
+    affiliation: "Charles University, Faculty of Mathematics and Physics, Institute of Formal and Applied Linguistics"
 repository-code: "https://github.com/ufal/atrium-ocr-postprocess"
 license: "MIT"
 references:
@@ -25,15 +44,29 @@ references:
       - family-names: "Lutsai"
         given-names: "Kateryna"
         orcid: https://orcid.org/0009-0002-4773-2797
+        affiliation: "Charles University, Faculty of Mathematics and Physics, Institute of Formal and Applied Linguistics"
+      - family-names: "Novák"
+        given-names: "David"
+        orcid: https://orcid.org/0000-0001-6592-6291
+        affiliation: "Czech Academy of Sciences, Institute of Archaeology, Prague"
       - family-names: "Straňák"
         given-names: "Pavel"
         orcid: https://orcid.org/0000-0002-6895-8536
-      - family-names: "Novák"
-        given-names: "David"
-        orcid: https://orcid.org/0009-0005-8722-0245
+        affiliation: "Charles University, Faculty of Mathematics and Physics, Institute of Formal and Applied Linguistics"
       - family-names: "Křivánková"
         given-names: "Dana"
         orcid: https://orcid.org/0000-0001-5718-9447
+        affiliation: "Czech Academy of Sciences, Institute of Archaeology, Prague"
+      - family-names: "Spáčil"
+        given-names: "David"
+        orcid: https://orcid.org/0009-0002-8856-2501
+        affiliation: "Czech Academy of Sciences, Institute of Archaeology, Brno"
+      - family-names: "Harasim"
+        given-names: "Ronald"
+      - family-names: "Pajdla"
+        given-names: "Petr"
+      - family-names: "Lečbychová"
+        given-names: "Olga"
     version: "1.0"
     date-released: "2026-09-25"
     repository-code: "https://github.com/ufal/atrium-project"
