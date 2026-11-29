@@ -2307,7 +2307,7 @@ Documentation only; no code, test or configuration change.
 
 * **Asked (K4TEL):** after the release, the command line and the service aligned once more on record 2.0 and
   paradata 3.0; `agent-skill` aligned with `test`.
-* **Changed (not pushed):**
+* **Changed:**
   * A read that left content out fails the document on both sides (`content_lost`, D13): `text_split.py` used to
     write it as `partial`, the service passed all but two such reads as 200. The rule is
     `document_hook.CONTENT_LOSS_NOTES`, not `text_formats.py`, which atrium-digital-convert vendors by pin.
@@ -2326,6 +2326,6 @@ Documentation only; no code, test or configuration change.
   `/process` and LayoutReader tests follow the rules. Full suite green; coverage 78.8 % (floor 61).
 * **Left as is:** the service's `MAX_PAGES`/`MAX_LINES_PER_PAGE` bound one request's cost; the batch has none (a
   documented entry-point difference).
-* **Delivered (11-29), not pushed:** these changes as `v2-beta-post` → `test` (atrium-project#84); the skill branch
-  derived from that tree as `agent-skill-v2-beta` → `agent-skill` (the hub's drift check aligned, its `skill-validate`
-  steps replayed); the `gh-pages` card regenerated for v2.0.0-beta.
+* **Pushed (11-29):** #20 (`v2-beta-post` → `test`) and #21 (`agent-skill-v2-beta` → `agent-skill`), with the hub's
+  atrium-project#96 (atrium-project#84); #21 got a follow-up commit for the deletions the first one missed and
+  ocr-postprocess's 12 sample files. The `gh-pages` card is deployed. CI: checks green on the first commits.
