@@ -21,7 +21,7 @@ from tqdm import tqdm
 from transformers import LayoutLMv3ForTokenClassification
 
 import document_hook
-from atrium_paradata import ParadataLogger
+from atrium_paradata import ParadataLogger, name_only
 
 _SCRIPT_NAME = "extract_layoutreader"
 
@@ -121,9 +121,11 @@ def parse_alto_xml(xml_path):
     if page is None:
         return [], [], (0, 0)
 
+    # A missing size or coordinate counts as 0, as in the service (service/utils.parse_alto_xml_lines):
+    # the page and its text are kept; it used to drop the page, or the String (atrium-project#72).
     try:
-        page_w = int(float(page.attrib.get("WIDTH")))
-        page_h = int(float(page.attrib.get("HEIGHT")))
+        page_w = int(float(page.attrib.get("WIDTH", 0)))
+        page_h = int(float(page.attrib.get("HEIGHT", 0)))
     except (ValueError, TypeError):
         return [], [], (0, 0)
 
@@ -151,10 +153,10 @@ def parse_alto_xml(xml_path):
                 subs_content = child.attrib.get("SUBS_CONTENT")
 
                 try:
-                    x = int(float(child.attrib.get("HPOS")))
-                    y = int(float(child.attrib.get("VPOS")))
-                    w = int(float(child.attrib.get("WIDTH")))
-                    h = int(float(child.attrib.get("HEIGHT")))
+                    x = int(float(child.attrib.get("HPOS", 0)))
+                    y = int(float(child.attrib.get("VPOS", 0)))
+                    w = int(float(child.attrib.get("WIDTH", 0)))
+                    h = int(float(child.attrib.get("HEIGHT", 0)))
                 except (ValueError, TypeError):
                     continue
 
@@ -356,10 +358,12 @@ def extract_single_page(args):
                 CHUNK_SIZE = CHUNK_SIZE // 2
 
                 if CHUNK_SIZE < MIN_CHUNK_SIZE:
-                    # Even the smallest viable chunk triggers OOM: give up on
-                    # this page rather than looping indefinitely.
+                    # Even the smallest viable chunk triggers OOM: the page fails, as the service's
+                    # request fails (LR_MIN_CHUNK_SIZE, effect `skipped`: D13, atrium-project#84).
+                    # Its text in the ALTO's own order is the alto-tools method's, run on purpose.
                     print(
-                        f"Skipping {file_id}-{page_id}: OOM even at chunk size {CHUNK_SIZE * 2} (min={MIN_CHUNK_SIZE})."
+                        f"{file_id}-{page_id}: OOM even at chunk size {CHUNK_SIZE * 2} (min={MIN_CHUNK_SIZE}); "
+                        "the page fails: LayoutReader could not order it (the ALTO order is the alto-tools method)."
                     )
                     return False
 
@@ -408,18 +412,12 @@ def main(argv=None):
     use_cuda = torch.cuda.is_available()
     print(f"Device: {'CUDA' if use_cuda else 'CPU'}")
 
-    # parent directory of any path
-    page_alto_dir = Path(tasks[-1][2]).parent
-
     _logger = ParadataLogger(
         program="ocr-postprocess",
         config={
             "script": "extract_LytRdr_ALTO_2_TXT",
             "method": "layoutreader",
-            "input_csv": str(input_csv),
-            "input_dir": str(page_alto_dir),
-            "output_dir": str(OUTPUT_TEXT_DIR),
-            "lr_model": str(LR_MODEL),
+            "lr_model": name_only(str(LR_MODEL), local_only=True),
             "n_workers": MAX_WORKERS,
         },
         paradata_dir="paradata",
@@ -427,12 +425,13 @@ def main(argv=None):
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     _logger.log_component("layoutlmv3")  # CC BY-NC-SA 4.0 attaches to LR outputs
+    # The reading order shaped the text: a parameter, under the service's key and value (/process).
+    _logger.set_parameter("reading_order", "layoutreader")
     _total_inputs = len(tasks)
 
     _doc_cfg = configparser.ConfigParser()
     _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
     _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
-    _doc_paradata_ref = document_hook.paradata_ref_for(_logger)
 
     try:
         if use_cuda:
@@ -460,19 +459,23 @@ def main(argv=None):
                 _logger.log_skip(t[0], "layoutreader processing failed")
             else:
                 _logger.log_success("txt")
+        done = [t for t, r in zip(tasks, results, strict=True) if r]
+        document_hook.name_files(
+            _logger,
+            [input_csv, *(t[2] for t in done)],
+            [document_hook.page_text_file(OUTPUT_TEXT_DIR, t[0], t[1]) for t in done],
+        )
 
+        # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
+        _logger.set_parameter("ocr_engine", f"layoutreader:{name_only(str(LR_MODEL), local_only=True)}")
         for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
-            pages, content = document_hook.pages_and_content_from_text(
-                OUTPUT_TEXT_DIR, doc_id, page_ids, engine=f"layoutreader:{LR_MODEL}"
-            )
+            pages, content = document_hook.pages_and_content_from_text(OUTPUT_TEXT_DIR, doc_id, page_ids)
             document_hook.write_document_block(
                 _document_json_dir,
                 doc_id,
-                _logger.run_id,
-                _doc_paradata_ref,
-                run_uuid=_logger.run_uuid,
                 merge_blocks={"pages": pages} if pages else None,
                 set_blocks={"content": content} if pages else None,
+                logger=_logger,
             )
 
     finally:

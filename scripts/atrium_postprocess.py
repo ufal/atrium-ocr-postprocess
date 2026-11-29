@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
-"""Zero-dependency client for the ATRIUM ALTO Postprocessing API.
+"""Zero-dependency client for the ATRIUM OCR post-processing API (release 2.0.0-beta).
 
-Uploads ALTO XML pages or plain-text files to a running instance of the
-FastAPI service in `service/text_api.py` and returns per-line language and
-quality classification (local server by default, remote via --base-url or the
-ATRIUM_AP_URL env variable).
+Two uses of a running instance of `service/text_api.py` (local server by default, remote via
+--base-url or the ATRIUM_AP_URL env variable):
+
+  - POST /process: an ALTO page, OCR JSON or a text-bearing file -> its lines, each with its
+    language, quality score and one of five categories (Clear, Noisy, Trash, Non-text, Empty);
+  - --build-record DOCPROC: POST /build_record -> the ATRIUM document record built from the docproc
+    layout (digital-convert's or the ATR's), every line scored: the record builder of the pilot.
 
 Only the Python 3 standard library is used - no pip installs required.
 
 Usage:
     python3 scripts/atrium_postprocess.py page.alto.xml
-    python3 scripts/atrium_postprocess.py page.txt --format csv
-    python3 scripts/atrium_postprocess.py scans/*.xml --format json
-    python3 scripts/atrium_postprocess.py notes.dat --task-type text
+    python3 scripts/atrium_postprocess.py page.alto.xml --reading-order alto --format csv
+    python3 scripts/atrium_postprocess.py report.pdf --task-type document --format json
     python3 scripts/atrium_postprocess.py --info
 
-    # ATRIUM Document JSON accretion (docs/document_schema.md, issue #13): accrete this
-    # tool's pages[]/lines[] fields onto an existing baseline record
-    python3 scripts/atrium_postprocess.py page.alto.xml --document-record in.document.json \
-        --document-record-out-file out.document.json
+    # The record from a docproc, with the AMČR seed (or --doc-id), written to a file
+    python3 scripts/atrium_postprocess.py --build-record report.docproc.json --seed report.seed.json \
+        --document-json-out report.document.json
+
+    # Write one upload's lines into an existing record (one page; --page names it in the record)
+    python3 scripts/atrium_postprocess.py page.alto.xml --document-json in.document.json \
+        --document-json-out out.document.json
 
 Exit codes:
     0 - success
@@ -41,7 +46,7 @@ from pathlib import Path
 from typing import Optional
 
 DEFAULT_BASE_URL = os.environ.get("ATRIUM_AP_URL", "http://localhost:8000")
-MAX_UPLOAD_MB = 10  # mirrors the server's MAX_UPLOAD_MB default
+MAX_UPLOAD_MB = 25  # mirrors the server's MAX_UPLOAD_MB default
 RETRY_STATUS = {502, 503, 504}
 # A 502 is retried only with one of these reasons (atrium_service.REASON_CODES); without one,
 # `detail` names a cause that a retry does not change (atrium-nlp-enrich#41).
@@ -127,41 +132,51 @@ def http_json(url: str, data: bytes = None, content_type: str = None, timeout: i
     sys.exit(3)
 
 
-def process_file(base_url: str, path: Path, task_type: str, document_record: Optional[Path] = None) -> dict:
-    """Upload one file (and optional document_record baseline) to POST /process."""
+def _too_large(path: Path) -> bool:
     size = path.stat().st_size
     if size > MAX_UPLOAD_MB * 1024 * 1024:
         print(
-            f"Skipping {path}: {size} bytes exceeds the {MAX_UPLOAD_MB} MB server upload limit - "
-            "split the document into single pages first",
+            f"Skipping {path}: {size} bytes exceeds the {MAX_UPLOAD_MB} MB server upload limit - split the document",
             file=sys.stderr,
         )
-        return {}
-    if task_type == "auto" and path.suffix.lower() not in (".xml", ".txt"):
-        print(
-            f"Skipping {path}: cannot auto-detect type from suffix '{path.suffix}' - "
-            "pass --task-type alto or --task-type text explicitly",
-            file=sys.stderr,
-        )
+        return True
+    return False
+
+
+def process_file(base_url: str, path: Path, fields: dict, document_json: Optional[Path] = None) -> dict:
+    """Upload one file (and an optional record to write its lines into) to POST /process."""
+    if _too_large(path):
         return {}
     files = {"file": path}
-    if document_record is not None:
-        files["document_record"] = document_record
-    body, content_type = build_multipart({"task_type": task_type}, files)
+    if document_json is not None:
+        files["document_json"] = document_json
+    body, content_type = build_multipart(fields, files)
     return http_json(f"{base_url}/process", data=body, content_type=content_type)
 
 
-def result_rows(path: Path, result: dict) -> list[tuple]:
-    """Flatten a /process response into (file, line, lang, quality, category, text) rows."""
+def build_record(base_url: str, docproc: Path, fields: dict, seed: Optional[Path] = None) -> dict:
+    """POST /build_record: the record from a docproc (and the AMČR seed, when given)."""
+    if _too_large(docproc):
+        return {}
+    files = {"docproc": docproc}
+    if seed is not None:
+        files["document_json"] = seed
+    body, content_type = build_multipart(fields, files)
+    return http_json(f"{base_url}/build_record", data=body, content_type=content_type)
+
+
+def result_rows(name: str, lines: list) -> list[tuple]:
+    """(file, page, line, lang, quality, category, text) rows from /process's `cleaned_lines` or a record's `lines`."""
     rows = []
-    for line in result.get("lines", []):
+    for line in lines or []:
         rows.append(
             (
-                path.name,
-                line.get("line_num"),
+                name,
+                line.get("page"),
+                line.get("line", line.get("line_num")),
                 line.get("lang"),
                 line.get("quality_score"),
-                line.get("category"),
+                line.get("categ", line.get("category")),
                 line.get("text", ""),
             )
         )
@@ -169,19 +184,19 @@ def result_rows(path: Path, result: dict) -> list[tuple]:
 
 
 def print_table(rows: list[tuple], as_csv: bool) -> None:
-    header = ("FILE", "LINE", "LANG", "QUALITY", "CATEGORY", "TEXT")
+    header = ("FILE", "PAGE", "LINE", "LANG", "QUALITY", "CATEGORY", "TEXT")
     if as_csv:
         writer = csv.writer(sys.stdout)
         writer.writerow(header)
         for row in rows:
-            quality = "" if row[3] is None else f"{row[3]:.4f}"
-            writer.writerow([row[0], row[1], row[2], quality, row[4], row[5]])
+            quality = "" if row[4] is None else f"{row[4]:.4f}"
+            writer.writerow([row[0], row[1], row[2], row[3], quality, row[5], row[6]])
     else:
-        print(f"{header[0]:<28} {header[1]:>4} {header[2]:<5} {header[3]:>7} {header[4]:<9} {header[5]}")
+        print(f"{header[0]:<28} {header[1]:>4} {header[2]:>4} {header[3]:<5} {header[4]:>7} {header[5]:<9} {header[6]}")
         for row in rows:
-            quality = "      -" if row[3] is None else f"{row[3]:>7.4f}"
-            text = row[5] if len(row[5]) <= 50 else row[5][:47] + "..."
-            print(f"{row[0]:<28} {row[1]:>4} {str(row[2]):<5} {quality} {str(row[4]):<9} {text}")
+            quality = "      -" if row[4] is None else f"{row[4]:>7.4f}"
+            text = row[6] if len(row[6]) <= 50 else row[6][:47] + "..."
+            print(f"{row[0]:<28} {str(row[1]):>4} {str(row[2]):>4} {str(row[3]):<5} {quality} {str(row[5]):<9} {text}")
 
 
 class UsageParser(argparse.ArgumentParser):
@@ -195,30 +210,44 @@ class UsageParser(argparse.ArgumentParser):
 
 def main() -> None:
     parser = UsageParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("files", nargs="*", help="ALTO XML page(s) and/or plain-text file(s) to classify")
+    parser.add_argument("files", nargs="*", help="ALTO pages, OCR JSON or text-bearing files to classify (/process)")
     parser.add_argument(
         "--base-url", default=DEFAULT_BASE_URL, help=f"API base URL (default: {DEFAULT_BASE_URL}, env: ATRIUM_AP_URL)"
     )
     parser.add_argument(
         "--task-type",
-        choices=["auto", "alto", "text"],
+        choices=["auto", "alto", "json", "text", "document"],
         default="auto",
-        help="input handling: alto (XML layout+classify), text (line classify), auto by suffix (default)",
+        help="/process input kind; auto (default): .txt and .json by name, every other file by its content",
     )
+    parser.add_argument(
+        "--reading-order",
+        choices=["layoutreader", "alto"],
+        default=None,
+        help="/process, ALTO: LayoutReader's order (the server's default) or the ALTO's own",
+    )
+    parser.add_argument("--page", help="/process with --document-json: the record's page key the upload is written under")
+    parser.add_argument("--build-record", metavar="DOCPROC", type=Path, help="POST /build_record with this docproc")
+    parser.add_argument("--seed", type=Path, help="--build-record: the AMČR seed of the document (document_json)")
+    parser.add_argument("--doc-id", help="--build-record: the record's doc_id when no seed is sent")
+    parser.add_argument("--no-score", action="store_true", help="--build-record: build without scoring the lines")
     parser.add_argument(
         "--format", choices=["table", "csv", "json"], default="table", help="output format (default: table)"
     )
     parser.add_argument("--info", action="store_true", help="print service capabilities and limits, then exit")
     parser.add_argument(
+        "--document-json",
         "--document-record",
+        dest="document_json",
         metavar="PATH",
-        help="baseline ATRIUM Document JSON to accrete this tool's pages[]/lines[] fields onto "
-        "(docs/document_schema.md); requires exactly one input file",
+        help="/process: a record to write the upload's lines into (one input file)",
     )
     parser.add_argument(
+        "--document-json-out",
         "--document-record-out-file",
+        dest="document_json_out",
         metavar="PATH",
-        help="save the returned document_json_out record to PATH (default: only embedded in --format json output)",
+        help="save the returned record to PATH",
     )
     args = parser.parse_args()
 
@@ -228,8 +257,32 @@ def main() -> None:
         print(json.dumps(http_json(f"{base_url}/info", timeout=60), indent=2))
         return
 
+    if args.build_record is not None:
+        if args.files:
+            parser.error("--build-record takes the docproc only; give the files to /process in another call")
+        if not args.build_record.is_file() or (args.seed is not None and not args.seed.is_file()):
+            print("File not found: the docproc or the seed", file=sys.stderr)
+            sys.exit(1)
+        if args.seed is None and not args.doc_id:
+            parser.error("--build-record needs --seed or --doc-id")
+        fields = {"score": "false" if args.no_score else "true"}
+        if args.doc_id:
+            fields["doc_id"] = args.doc_id
+        result = build_record(base_url, args.build_record, fields, seed=args.seed)
+        if not result:
+            sys.exit(1)
+        record = result.get("document_json") or {}
+        if args.document_json_out:
+            Path(args.document_json_out).write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+            print(f"Record written to {args.document_json_out}", file=sys.stderr)
+        if args.format == "json":
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+        else:
+            print_table(result_rows(args.build_record.name, record.get("lines")), as_csv=(args.format == "csv"))
+        return
+
     if not args.files:
-        parser.error("no input files given (or use --info)")
+        parser.error("no input files given (or use --build-record or --info)")
 
     paths = [Path(f) for f in args.files]
     missing = [p for p in paths if not p.is_file()]
@@ -237,35 +290,40 @@ def main() -> None:
         print(f"File(s) not found: {', '.join(str(p) for p in missing)}", file=sys.stderr)
         sys.exit(1)
 
-    document_record_path = None
-    if args.document_record:
+    record_path = None
+    if args.document_json:
         if len(paths) != 1:
-            parser.error("--document-record accretes onto a single document; pass exactly one input file")
-        document_record_path = Path(args.document_record)
-        if not document_record_path.is_file():
-            print(f"--document-record file not found: {document_record_path}", file=sys.stderr)
+            parser.error("--document-json writes into a single record; pass exactly one input file")
+        record_path = Path(args.document_json)
+        if not record_path.is_file():
+            print(f"--document-json file not found: {record_path}", file=sys.stderr)
             sys.exit(1)
-    if args.document_record_out_file and document_record_path is None:
-        parser.error("--document-record-out-file requires --document-record")
+    if args.document_json_out and record_path is None:
+        parser.error("--document-json-out with /process requires --document-json")
+
+    fields = {"task_type": args.task_type}
+    if args.reading_order:
+        fields["reading_order"] = args.reading_order
+    if args.page:
+        fields["page"] = args.page
 
     raw_results = {}
     rows = []
     record = None
     for path in paths:
-        result = process_file(base_url, path, task_type=args.task_type, document_record=document_record_path)
+        result = process_file(base_url, path, fields, document_json=record_path)
         if result:
             raw_results[path.name] = result
-            rows.extend(result_rows(path, result))
-            if result.get("document_json_out") is not None:
-                record = result["document_json_out"]
+            rows.extend(result_rows(path.name, result.get("cleaned_lines")))
+            record = result.get("document_json_out") or result.get("document_json") or record
 
     if not rows:
         print("No results produced.", file=sys.stderr)
         sys.exit(1)
 
-    if args.document_record_out_file and record is not None:
-        Path(args.document_record_out_file).write_text(json.dumps(record, indent=2), encoding="utf-8")
-        print(f"Document JSON record written to {args.document_record_out_file}", file=sys.stderr)
+    if args.document_json_out and record is not None:
+        Path(args.document_json_out).write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"Record written to {args.document_json_out}", file=sys.stderr)
 
     if args.format == "json":
         print(json.dumps(raw_results, indent=2, ensure_ascii=False))

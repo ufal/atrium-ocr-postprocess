@@ -32,10 +32,10 @@ import json
 import os
 import sys
 import xml.etree.ElementTree as ET  # For parsing and creating XML
-from typing import Iterable, Optional, Tuple
+from typing import Any, Iterable, List, Optional, Tuple
 
 import document_hook
-from atrium_document import canonical_doc_id, resolve_originator
+from atrium_document import canonical_doc_id
 from atrium_paradata import ParadataLogger
 
 DOCUMENT_CONFIG_PATH = os.getenv("LANGID_CONFIG", os.path.join("setup", "config.txt"))
@@ -98,29 +98,26 @@ def resolve_source_origin(fmt: str, configured: str = "", override: str = "") ->
     the field is then simply absent (the pre-D5 behaviour) rather than present and
     empty, which would look like a deliberate "unknown acquisition".
 
-    An origin that resolves to no originator, or to a DIFFERENT one, is warned about
-    loudly: both cases disable the §1a check (the first abstains, the second refuses
-    every write this repo makes), and a silently-disabled guard is exactly what D5 is.
+    An origin that maps to none of record schema 2.0's (`digital`, `atr`, `legacy`;
+    `document_hook.record_origin`) is warned about loudly: the record then has no origin.
     """
     origin = override or os.getenv("DOCUMENT_SOURCE_ORIGIN", "") or configured or DEFAULT_SOURCE_ORIGIN.get(fmt, "")
     origin = origin.strip()
     if not origin:
         return None
-    originator = resolve_originator(origin)
-    if originator != document_hook.PROGRAM_NAME:
+    if document_hook.record_origin(origin) is None:
         print(
-            f"[document] WARNING – source.origin {origin!r} resolves to {originator!r}, "
-            f"not {document_hook.PROGRAM_NAME!r}: the Issue #18 §1a originator check will "
-            f"{'abstain' if originator is None else 'REFUSE this repo every pages/lines write'} "
-            f"for these documents. Use an ORIGIN_ORIGINATORS prefix owned by this repo "
-            f"(ABBYY-ALTO, ocr:<engine>, vlm:<engine>).",
+            f"[document] WARNING – source.origin {origin!r} maps to none of the record's origins "
+            f"(digital, atr, legacy): the record will have no origin. Use a known prefix "
+            f"(ABBYY-ALTO, ocr:<engine>, vlm:<engine>, digital-born-<kind>).",
             file=sys.stderr,
         )
     return origin
 
 
-def _sha256_of(path: str) -> str:
-    h = hashlib.sha256()
+def _sha512_of(path: str) -> str:
+    """The original's SHA-512, the only digest a record names it by (atrium-project#84)."""
+    h = hashlib.sha512()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
@@ -458,14 +455,42 @@ def _write_json_page(page_output_dir, base_name, page_number, doc) -> str:
     return output_filename
 
 
-def split_json_document(input_file_path, output_dir):
-    """
-    Splits a single JSON OCR/Doc-AI document into single-page JSON files.
+def json_pages(data) -> List[Tuple[str, Any]]:
+    """The pages of a parsed JSON OCR/Doc-AI document, as `(page number, one-page document)`.
 
     Detection order:
       1. Family A — a nested page-list container (D1-D3, D5).
       2. Family B — a flat list tagged with a per-item page field (D6).
-      3. Family C — neither pattern found: fallback to today's behaviour.
+      3. Family C — neither pattern found: the whole document is page "1".
+
+    In memory, so `split_json_document` (the batch split) and the service's JSON upload
+    (`service/text_inference.py`) page a document the same way (atrium-project#72).
+    """
+    # 1. Family A (Azure, docTR, Google Doc AI)
+    family_a = _find_family_a(data)
+    if family_a is not None:
+        parent, key, page_list = family_a
+        pages = []
+        for i, page_obj in enumerate(page_list, 1):
+            page_number = _get_field_ci(page_obj, PAGE_NUMBER_FIELD_KEYS)
+            page_number = str(page_number) if page_number is not None else str(i)
+            pages.append((page_number, _replace_container_value(data, parent, key, page_obj)))
+        return pages
+    # 2. Family B (AWS Textract)
+    family_b = _find_family_b(data)
+    if family_b is not None:
+        parent, key, _lst, _tag_field, groups = family_b
+        return [
+            (str(page_number), _replace_container_value(data, parent, key, items))
+            for page_number, items in groups.items()
+        ]
+    # 3. Family C fallback (pero-ocr, OCR.space)
+    return [("1", data)]
+
+
+def split_json_document(input_file_path, output_dir):
+    """
+    Splits a single JSON OCR/Doc-AI document into single-page JSON files (`json_pages`).
     """
     with open(input_file_path, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -473,28 +498,7 @@ def split_json_document(input_file_path, output_dir):
     base_name = _doc_id_from_filename(os.path.basename(input_file_path))  # (#10 D3)
     page_output_dir = os.path.join(output_dir, base_name)
     os.makedirs(page_output_dir, exist_ok=True)
-    written = []
-
-    # 1. Family A (Azure, docTR, Google Doc AI)
-    family_a = _find_family_a(data)
-    if family_a is not None:
-        parent, key, page_list = family_a
-        for i, page_obj in enumerate(page_list, 1):
-            page_number = _get_field_ci(page_obj, PAGE_NUMBER_FIELD_KEYS)
-            page_number = str(page_number) if page_number is not None else str(i)
-            doc = _replace_container_value(data, parent, key, page_obj)
-            written.append(_write_json_page(page_output_dir, base_name, page_number, doc))
-    else:
-        # 2. Family B (AWS Textract)
-        family_b = _find_family_b(data)
-        if family_b is not None:
-            parent, key, _lst, _tag_field, groups = family_b
-            for page_number, items in groups.items():
-                doc = _replace_container_value(data, parent, key, items)
-                written.append(_write_json_page(page_output_dir, base_name, str(page_number), doc))
-        else:
-            # 3. Family C fallback (pero-ocr, OCR.space)
-            written.append(_write_json_page(page_output_dir, base_name, "1", data))
+    written = [_write_json_page(page_output_dir, base_name, page_number, doc) for page_number, doc in json_pages(data)]
 
     remove_stale_pages(page_output_dir, base_name, JSON_PAGE_SUFFIX, keep=written)
     return len(written)
@@ -549,19 +553,12 @@ def main(argv=None):
 
     _logger = ParadataLogger(
         program="ocr-postprocess",
-        config={
-            "script": "page_split",
-            "input_dir": str(args.input_dir),
-            "output_dir": str(args.output_dir),
-        },
+        # Settings only (atrium-project#84 decision 1): the files read and written are entries below.
+        config={"script": "page_split"},
         paradata_dir="paradata",
         output_types=_formats_present,
         config_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup"),
     )
-
-    # (#10 D6) Resolved once, like every sibling stage script does, so the record
-    # points at the paradata JSON this run will emit.
-    _doc_paradata_ref = document_hook.paradata_ref_for(_logger)
 
     # (#10) Track documents (the unit of input) and pages (the unit of output)
     # separately. input_files_total counts source documents; the per-page count
@@ -585,6 +582,7 @@ def main(argv=None):
             print(f"Processing '{filename}'...")
             _total_inputs += 1
             page_suffix = ALTO_PAGE_SUFFIX if fmt == "xml" else JSON_PAGE_SUFFIX
+            _logger.add_input_files(input_file_path)
             try:
                 page_count = split_fn(input_file_path, args.output_dir)
                 _logger.log_success(fmt, count=page_count)  # pages produced
@@ -592,33 +590,28 @@ def main(argv=None):
                     _drop_stale_pages(args.output_dir, filename, page_suffix)
                 if page_count > 0:
                     _docs_ok += 1
+                    _logger.add_output_files(
+                        *_page_files(args.output_dir, _doc_id_from_filename(filename, fmt), page_suffix)
+                    )
                     # (atrium-llm-enrich#13) page_split is the first stage to see the
                     # original input, so it is the natural first writer of `source`
                     # — set_source() is itself a no-op if a baseline already has one.
                     #
-                    # (#10 D6) `_logger.run_id` and `paradata_ref_for(_logger)`, matching
-                    # all seven sibling call sites. Passing the ParadataLogger OBJECT here
-                    # was harmless ONLY while this call wrote `source=` and no block:
-                    # set_source() never stamps, so the object was never serialised. The
-                    # moment a block joined this call, _stamp() would embed it, json.dump()
-                    # would raise TypeError, DocumentRecord.__exit__ would swallow that —
-                    # and the ENTIRE record, `source` included, would silently never be
-                    # written, leaving a stray .tmp behind.
+                    # Record schema 2.0 (atrium-project#84): the record carries no run data; the
+                    # stage's paradata name the record read and written (`logger=`).
                     doc_id = _doc_id_from_filename(filename, fmt)
                     document_hook.write_document_block(
                         document_json_dir,
                         doc_id,
-                        _logger.run_id,
-                        _doc_paradata_ref,
-                        run_uuid=_logger.run_uuid,
                         source={
-                            "sha256": _sha256_of(input_file_path),
+                            "sha512": _sha512_of(input_file_path),
                             "filename": filename,
                             "media_type": "application/alto+xml" if fmt == "xml" else "application/json",
                             "page_count": page_count,
-                            # (#10 D5) Without this the §1a mixed-plane guard defers forever.
+                            # mapped to the record's `digital`/`atr`/`legacy` (record_source)
                             "origin": resolve_source_origin(fmt, _configured_origin, args.source_origin),
                         },
+                        logger=_logger,
                     )
             except Exception as e:
                 print(f"  -> Failed: {e}. Skipping.")
@@ -626,6 +619,26 @@ def main(argv=None):
                 _drop_stale_pages(args.output_dir, filename, page_suffix)
     finally:
         _logger.finalize(input_total=_total_inputs, processed_total=_docs_ok)
+
+
+def _page_files(output_dir: str, doc_id: str, suffix: str) -> List[str]:
+    """The page files a split of `doc_id` wrote (`<out>/<doc_id>/<doc_id>-<page><suffix>`), in page
+    order: the run's outputs, named by file name and SHA-512 (atrium-project#84 decision 1)."""
+    folder = os.path.join(output_dir, doc_id)
+    prefix = f"{doc_id}-"
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    pages = [
+        name
+        for name in names
+        if name.startswith(prefix)
+        and name.endswith(suffix)
+        and len(name) > len(prefix) + len(suffix)
+        and os.path.isfile(os.path.join(folder, name))
+    ]
+    return [os.path.join(folder, name) for name in sorted(pages, key=lambda n: (len(n), n))]
 
 
 def _drop_stale_pages(output_dir: str, filename: str, suffix: str) -> None:

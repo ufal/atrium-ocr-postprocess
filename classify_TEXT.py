@@ -52,7 +52,7 @@ import pandas as pd
 from tqdm import tqdm
 
 import document_hook
-from atrium_paradata import ParadataLogger
+from atrium_paradata import ParadataLogger, name_only
 from text_util import (
     _TRUSTED_FOREIGN_LANG_BASES,
     CATEG_TRASH_SCORE_MAX,
@@ -101,7 +101,7 @@ from text_util import (
     has_cz_diacs,
     is_all_caps_line,
     is_structured_line,
-    parse_line_splits,
+    merge_split_words,
     pre_filter_line,
     quality_word_set,
     remap_lang,
@@ -1057,9 +1057,6 @@ def process_document(task):
 
     gpu_timeout = _rest[0] if len(_rest) > 0 else 600.0
     document_json_dir = _rest[1] if len(_rest) > 1 else ""
-    doc_run_id = _rest[2] if len(_rest) > 2 else None
-    doc_paradata_ref = _rest[3] if len(_rest) > 3 else ""
-    doc_run_uuid = _rest[4] if len(_rest) > 4 else None
 
     out_path = Path(output_dir) / f"{file_id}.csv"
     part_path = doc_part_path(output_dir, file_id)
@@ -1086,6 +1083,7 @@ def process_document(task):
         batch_meta = []
         processed_count = 0
         batch_counter = 0
+        paradata = None  # the record named when one is written (below)
 
         for _, row in group.iterrows():
             page_id = str(row["page"])
@@ -1097,20 +1095,10 @@ def process_document(task):
             with open(txt_path, "r", encoding="utf-8") as f:
                 lines = f.readlines()
 
-            expected_incoming_suffix = ""
+            # The shared split-word merge (text_util.merge_split_words), as the service runs it.
+            resolved = merge_split_words(lines)
 
-            for i, line in enumerate(lines, 1):
-                merged_text, outgoing_prefix, outgoing_suffix = parse_line_splits(line)
-                current_split_ws = outgoing_prefix
-                current_split_we = ""
-
-                if expected_incoming_suffix:
-                    stripped = merged_text.lstrip()
-                    if stripped.startswith(expected_incoming_suffix):
-                        merged_text = merged_text.replace(expected_incoming_suffix, "", 1).strip()
-                        current_split_we = expected_incoming_suffix
-
-                expected_incoming_suffix = outgoing_suffix
+            for i, (merged_text, current_split_ws, current_split_we) in enumerate(resolved, 1):
                 # merged_text is the pre-repair line (post split-merge); clean_merged
                 # is what pre_filter_line cleaned. We keep BOTH: original_text records
                 # merged_text, text records clean_merged (#3).
@@ -1190,16 +1178,23 @@ def process_document(task):
             # (atrium-llm-enrich#13) lines[] is field-owned here: categ/quality_score/
             # lang/text only — a co-contributor's fields on the same row (nlp-enrich's
             # lemma/upos/feats/teitok_ref/bbox) survive untouched via merge_block.
+            # The record read and written, for the main process's paradata (a worker holds no logger).
+            recorder = document_hook.EntryRecorder()
             document_hook.write_document_block(
                 document_json_dir,
                 file_id,
-                doc_run_id,
-                doc_paradata_ref,
                 merge_blocks={"lines": _lines_records_from_df(df)},
-                run_uuid=doc_run_uuid,
+                logger=recorder,
             )
+            paradata = recorder.entries()
 
-        return {"status": "success", "file_id": file_id, "lines": processed_count, "reclassified": reclassified}
+        return {
+            "status": "success",
+            "file_id": file_id,
+            "lines": processed_count,
+            "reclassified": reclassified,
+            "paradata": paradata,
+        }
 
     except Exception as e:
         part_path.unlink(missing_ok=True)  # an incomplete document leaves nothing a resume could trust
@@ -1360,15 +1355,15 @@ def main(argv=None):
         config={
             "batch_size": BATCH_SIZE,
             "max_workers": WORKERS_MAX,
-            "input_csv": INPUT_CSV,
-            "text_dir": TEXT_DIR,
-            "output_dir": OUTPUT_DIR,
-            "model_name": MODEL_NAME,
+            "model_name": name_only(MODEL_NAME, local_only=True),
         },
         paradata_dir="paradata",
         output_types=["csv"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
+
+    # The page index read (atrium-project#84 decision 1: files by name and SHA-512, never in config).
+    document_hook.name_files(logger, [INPUT_CSV])
 
     # ── paradata: record the licensed components this step exercises ──────────
     logger.log_component("fasttext")
@@ -1380,9 +1375,6 @@ def main(argv=None):
     _doc_cfg = configparser.ConfigParser()
     _doc_cfg.read(config_path, encoding="utf-8")
     _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
-    _doc_run_id = logger.run_id
-    _doc_run_uuid = logger.run_uuid
-    _doc_paradata_ref = document_hook.paradata_ref_for(logger)
 
     grouped_tasks = []
     for file_id, group in df.groupby("file"):
@@ -1400,9 +1392,6 @@ def main(argv=None):
                 gpu_dead,
                 GPU_WAIT_TIMEOUT,
                 _document_json_dir,
-                _doc_run_id,
-                _doc_paradata_ref,
-                _doc_run_uuid,
             )
         )
 
@@ -1450,6 +1439,14 @@ def main(argv=None):
                     if status == "success":
                         total_processed += result["lines"]
                         logger.log_success("csv")
+                        # The page texts read, the categorized CSV and the record written.
+                        group = next(t[1] for t in grouped_tasks if t[0] == file_id)
+                        document_hook.name_files(
+                            logger,
+                            [page_text_path(TEXT_DIR, file_id, str(row["page"])) for _, row in group.iterrows()],
+                            [Path(OUTPUT_DIR) / f"{file_id}.csv"],
+                        )
+                        document_hook.replay_entries(logger, result.get("paradata"))
                         if result.get("reclassified"):
                             tqdm.write(f"Re-classified (a page text changed since its output): {result['file_id']}")
                     elif status == "skipped":

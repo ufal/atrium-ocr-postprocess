@@ -10,15 +10,15 @@
 
 # ATRIUM ocr-postprocess - Agent Skill 🤖🧹
 
-### Goal: let coding agents classify OCR line quality via a server-client skill
+### Goal: let coding agents build ATRIUM records from docproc and classify line quality via a server-client skill
 
 This branch (`agent-skill`) packages the **ATRIUM ocr-postprocess API service** (formerly alto-postprocess)
 together with a **Skill for coding agents** (Claude Code, Codex, Gemini/Antigravity).
 The design follows a strict server-client split:
 
-- **Server** 🖥️ - the FastAPI service in [`service/`](service/) runs LayoutReader,
-  FastText language ID, and Qwen2.5-0.5B perplexity (Docker Compose `api` profile
-  or local venv, CPU or GPU).
+- **Server** 🖥️ - the FastAPI service in [`service/`](service/) builds the ATRIUM record from the docproc layout
+  (`/build_record`) and scores lines with FastText language ID and Qwen2.5-0.5B perplexity, with LayoutReader for
+  ALTO reading order (Docker Compose `api` profile or local venv, CPU or GPU).
 - **Client** 🪶 - [`scripts/atrium_postprocess.py`](scripts/atrium_postprocess.py),
   a **zero-dependency** stdlib-only script that agents call directly.
 - **Skill contract** 📜 - [`SKILL.md`](SKILL.md) tells the agent when and how to use
@@ -110,6 +110,7 @@ The script is idempotent and waits on `/ready` (readiness). Port defaults to `80
 python3 scripts/atrium_postprocess.py page.alto.xml              # ALTO page
 python3 scripts/atrium_postprocess.py page.txt --format csv      # text lines → CSV
 python3 scripts/atrium_postprocess.py scans/*.xml --format json  # full metrics
+python3 scripts/atrium_postprocess.py --build-record doc.docproc.json --doc-id D1   # the record, scored
 python3 scripts/atrium_postprocess.py --info                     # capabilities
 ```
 
