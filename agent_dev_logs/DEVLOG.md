@@ -2351,3 +2351,23 @@ Documentation only; no code, test or configuration change.
   and format clean; the sets regenerate unchanged.
 * **Left as is:** `decision_client.py` (byte-identical); `categ` and `quality_score` rule-owned and frozen (D18).
 * **Not pushed;** no release. The files and the rewritten issue body delivered for review.
+
+## 2026-11-30 — #14 part 1; atrium-project#84 fail-fast and file names; #16, #67, #83, #14 (hub)
+
+* **#14, part 1:** tables without `cellGrid` read from their HTML or pipe-table `content` (`_HtmlTable`,
+  `_pipe_cells`, `_table_content_rows`, `_grid_rows`); `content.text` with a blank line between blocks and between
+  pages (`build_record._content_text`); a block without an integer `readingOrder` fails the build by name; fixture
+  `tests/fixtures/docproc/tables.atr.docproc.json`; reader docs in `service/README.md`, `docs/usage.md` and
+  `docs/text_inputs.md`. Tasks 1–2 wait for the open ATR's emit list; #4 paused.
+* **atrium-project#84:** `/build_record` 422 for a content limit and for a seed that fails the record schema;
+  `/process` re-raises a content limit; `run_pipeline.py` exits 1 when a requested record is not written; four tests,
+  each failing on the old code. `atrium_paradata.py` and `docs/reference/paradata.md`: file names
+  `<run_id>-<8 hex>_<program>.json`.
+* **atrium-project#16:** `.gitattributes` keeps `agent_dev_logs/` out of the release archives.
+* **atrium-project#67 R7 / #83:** `.dockerignore` leaves `decision_client.py`, `decisions/` and `tools/` out of the image;
+  `tools/ci/image_closure.py` clean.
+* **atrium-project#14:** `.coveragerc` floor 70 (the test lane measured 78.84 % on 11-29).
+* **Tests:** the suite (`-m "not slow" --cov`) 2419 passed, 16 skipped, coverage 78.69 % (floor 70); ruff clean on the
+  changed files; `tools/docs_check.py` OK; the rebuilt `CTX000000001`–`3` records pass the hub's schema, positional and
+  docproc-join checks.
+* **Not pushed;** no release. Per-PR archives with their descriptions delivered.

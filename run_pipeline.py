@@ -364,20 +364,24 @@ def _prepare_document_json_bridge(document_json: Optional[str], doc_id: Optional
     return scratch_dir
 
 
-def _collect_document_json_output(scratch_dir: Path, doc_id: str, document_json_out: str) -> None:
-    # The seeded name, even when the record inside is keyed by another id: every stage
-    # writes back to the file it read (document_hook.write_document_block, atrium-project#68).
+def _collect_document_json_output(scratch_dir: Path, doc_id: str, document_json_out: str) -> bool:
+    """Copy the record the stages built to `document_json_out`; False when there is none to copy.
+
+    The seeded name, even when the record inside is keyed by another id: every stage writes back to
+    the file it read (document_hook.write_document_block, atrium-project#68). A record that was asked
+    for and not written fails the run (D13): `main()` then exits non-zero."""
     record = scratch_dir / f"{doc_id}.document.json"
     if not record.exists():
         print(
             f"[document] no document record was produced in {scratch_dir} — {document_json_out} was NOT written",
             file=sys.stderr,
         )
-        return
+        return False
     out_path = Path(document_json_out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(record, out_path)
     print(f"[document] Record written -> {out_path}", flush=True)
+    return True
 
 
 def build_plan(settings: Dict, config_path: str) -> List[Dict]:
@@ -641,12 +645,18 @@ def main() -> int:
             return 1
 
     if doc_json_scratch_dir is not None and args.document_json_out:
-        _collect_document_json_output(doc_json_scratch_dir, doc_json_doc_id, args.document_json_out)
+        if not _collect_document_json_output(doc_json_scratch_dir, doc_json_doc_id, args.document_json_out):
+            # The record was asked for and is missing: not a complete run (D13), even when every
+            # stage exited 0. It used to exit 0 with only a line on stderr.
+            aborted = aborted or f"the document record {args.document_json_out} was not written"
 
     if not collected:
         print("\nNo paradata logs were produced; nothing to merge.")
         if skipped_names:
             print(f"  Skipped stages: {', '.join(skipped_names)}")
+        if aborted:
+            print(f"  Not complete: {aborted}", file=sys.stderr)
+            return 1
         return 0
 
     summary_out = args.summary_out or str(paradata_dir / f"{run_started}_pipeline-run.json")
