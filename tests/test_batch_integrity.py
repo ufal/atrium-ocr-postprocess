@@ -255,6 +255,31 @@ def test_a_record_asked_for_and_not_written_fails_the_run(pipeline, tmp_path, mo
     assert not (tmp_path / "out" / "record.json").exists()
 
 
+def test_a_record_asked_for_from_a_folder_without_one_input_is_refused(pipeline, tmp_path, monkeypatch, capsys):
+    """D13: `--document-json-out` with an input folder that does not hold exactly one file cannot give the
+    record. The run used to run every stage, skip the record with a line on stderr and exit 0; now it
+    refuses before any stage runs (exit 2)."""
+    ran = []
+    monkeypatch.setattr(run_pipeline, "_single_input_doc_id", lambda *a: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_pipeline.py",
+            "--paradata-dir",
+            str(tmp_path / "para"),
+            "--document-json-out",
+            str(tmp_path / "out" / "record.json"),
+        ],
+    )
+    pipeline(lambda name: ran.append(name) or [])
+    monkeypatch.setattr(run_pipeline, "_run_stage", lambda name, cmd, paradata_dir: ran.append(name) or [])
+    assert run_pipeline.main() == 2
+    assert ran == [], "no stage runs when the record asked for cannot be built"
+    assert "exactly one input file" in capsys.readouterr().err
+    assert not (tmp_path / "out" / "record.json").exists()
+
+
 def test_the_record_collector_says_whether_it_wrote(tmp_path):
     from run_pipeline import _collect_document_json_output
 

@@ -567,6 +567,16 @@ def main() -> int:
     doc_json_doc_id: Optional[str] = None
     if args.document_json or args.document_json_out:
         doc_json_doc_id = _single_input_doc_id(settings["input_dir"], settings["input_format"])
+        if not doc_json_doc_id:
+            # The record asked for cannot be built from this input folder: refuse before any stage runs
+            # (D13, atrium-project#84). It used to run every stage, skip the record with a line on
+            # stderr and exit 0.
+            print(
+                "[document] --document-json/--document-json-out need --input-dir to hold exactly one input "
+                f"file, and {settings['input_dir']} does not; nothing was run",
+                file=sys.stderr,
+            )
+            return 2
         doc_json_scratch_dir = _prepare_document_json_bridge(args.document_json, doc_json_doc_id)
         if doc_json_scratch_dir is not None:
             settings["document_json_dir"] = str(doc_json_scratch_dir)

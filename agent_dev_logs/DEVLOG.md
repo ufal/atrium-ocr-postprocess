@@ -2371,3 +2371,10 @@ Documentation only; no code, test or configuration change.
   changed files; `tools/docs_check.py` OK; the rebuilt `CTX000000001`–`3` records pass the hub's schema, positional and
   docproc-join checks.
 * **Not pushed;** no release. Per-PR archives with their descriptions delivered.
+
+## 2026-12-01 — #23 (`v2-beta-fix`): a record that cannot be built is refused
+
+* `run_pipeline.py`: `--document-json`/`--document-json-out` with an input folder that does not hold exactly one file
+  exits 2 before any stage runs. It ran every stage, skipped the record with a line on stderr and exited 0, a gap the
+  D13 sweep found in the 11-30 fix. `tests/test_batch_integrity.py`: one test, failing on the old code.
+* **Not pushed.**
