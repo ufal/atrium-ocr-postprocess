@@ -2378,3 +2378,19 @@ Documentation only; no code, test or configuration change.
   exits 2 before any stage runs. It ran every stage, skipped the record with a line on stderr and exited 0, a gap the
   D13 sweep found in the 11-30 fix. `tests/test_batch_integrity.py`: one test, failing on the old code.
 * **Not pushed.**
+
+## 2026-12-01 (A2) — #23: v2.0.1-beta
+
+* Built on `db52684`, the re-pin commit that points the hub's reusables at `v1` = `8d0742d`
+  (atrium-project#98).
+* `CITATION.cff` 2.0.1-beta, `date-released` 2026-12-02 (the planned tag day); `setup/para_config.txt` `v2.0.1-beta`;
+  `service/openapi.json` re-exported (`info.version` only).
+* `CONTRIBUTING.md`: the Unreleased row is now v2.0.1-beta, with #14 part 1, the fail-fast fixes and this
+  PR's smaller changes added.
+* The sample records and paradata stay v2.0.0-beta's: rebuilding them needs the 1.18 GB fastText model,
+  Qwen2.5-0.5B and torch, which this checkout lacks. `data_samples/README.md` and `docs/reference/paradata.md`
+  say so, and what a run of this version changes (`content.text`'s blank line between blocks and pages, the
+  paradata file name's `-<8 hex>`).
+* **Checks:** the suite (`-m "not slow" --cov`) 2420 passed, 14 skipped, 2 xfailed, coverage 78.70 % (floor 70);
+  `check_version.py --tag v2.0.1-beta --require-tag` OK; the hub's `workflow_lint.py` OK.
+* **Not pushed.**
