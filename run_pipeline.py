@@ -47,6 +47,17 @@ warning if they are missing. Because a skipped stage emits no paradata, the merg
 run summary lists `skipped_stages` and its license / intermediate_formats reflect
 only the stages that actually ran.
 
+Failures (D13)
+--------------
+Every stage exits non-zero when an input failed (a document, a page, a CSV that could
+not be processed; a resume of an output an earlier run wrote is not a failure), and
+its paradata say `failed`; so do a stage that stops on an exception and an extractor
+given a page list without a page. The pipeline stops at that stage, merges the paradata
+of the stages that ran, the failed one included, and exits 1. The run summary of a run
+that stopped says `failed` and names the reason (`error`), even when the stage that
+stopped wrote no paradata. The stages write their paradata to --paradata-dir
+(passed to them as PARADATA_DIR).
+
 Configuration
 -------------
 Every setting is read from config.txt. Precedence: CLI flag > config > default.
@@ -54,8 +65,7 @@ Every setting is read from config.txt. Precedence: CLI flag > config > default.
 extract and classify_TEXT.py (#31 Phase 5); without it the ALTO/JSON extractors and
 classify read [EXTRACT]/[CLASSIFY].INPUT_CSV as before. text-lines always passes its
 own stats CSV, [EXTRACT].INPUT_CSV_TEXT (else INPUT_CSV), so it no longer overwrites
-the ALTO methods' CSV. --strict/--no-strict reach text_split.py and
-extract_TEXT_2_TXT.py. --source-origin reaches the split stage of any method.
+the ALTO methods' CSV. --source-origin reaches the split stage of any method.
 
 Usage
 -----
@@ -89,6 +99,9 @@ from atrium_document import canonical_doc_id
 from atrium_paradata import merge_run_paradata
 
 CONFIG_PATH = os.getenv("LANGID_CONFIG", "setup/config.txt")
+
+#: The tool, as the run summary and its file name name it (the stages' `program`).
+PIPELINE = "ocr-postprocess"
 
 # Canonical stage order; the keys also drive --skip-<key> / [PIPELINE].SKIP_<KEY>.
 STAGE_ORDER = ["split", "stats", "extract", "classify", "aggregate"]
@@ -263,8 +276,7 @@ def resolve_settings(args, cfg: configparser.ConfigParser) -> Dict:
         # Back-compat: callers/tests that read settings["skip_split"] still work.
         "skip_split": skip["split"],
         "start_from": getattr(args, "start_from", None),
-        # (#31 Phase 4) pass-throughs: None = not given (the stage uses its config).
-        "strict": getattr(args, "strict", None),
+        # (#31 Phase 4) pass-through: None = not given (the stage uses its config).
         "source_origin": (getattr(args, "source_origin", None) or "").strip() or None,
         # Resolved output location per stage (used for the pre-flight existence check).
         # "split" is the per-format page dir for every format (#31); None
@@ -296,18 +308,26 @@ def _output_present(path: str) -> bool:
 
 
 def _run_stage(name: str, cmd: List[str], paradata_dir: Path) -> List[str]:
-    """Run one stage as a subprocess; return NEW paradata JSON paths it produced."""
+    """Run one stage as a subprocess; return NEW paradata JSON paths it produced.
+
+    A non-zero exit raises RuntimeError, whose `paradata` attribute lists the paradata the failed stage
+    wrote (`action_status: failed`, D13): the run summary merges them, so it says `failed` too.
+
+    The stage writes its paradata to `paradata_dir`, passed as `PARADATA_DIR`
+    (`document_hook.stage_paradata_dir()`); the stages wrote to `paradata/` whatever --paradata-dir said."""
     print(f"\n{'=' * 78}\n> STAGE: {name}\n  $ {' '.join(cmd)}\n{'=' * 78}", flush=True)
 
     before = _snapshot(paradata_dir)
     time.sleep(1.1)  # run_id has 1-second resolution; avoid collisions
-    result = subprocess.run(cmd)
-    if result.returncode != 0:
-        raise RuntimeError(f"Stage '{name}' failed with exit code {result.returncode}")
+    result = subprocess.run(cmd, env={**os.environ, "PARADATA_DIR": str(paradata_dir)})
 
     after = _snapshot(paradata_dir)
     new = sorted(after - before)
     new_paths = [str(paradata_dir / n) for n in new]
+    if result.returncode != 0:
+        error = RuntimeError(f"Stage '{name}' failed with exit code {result.returncode}")
+        error.paradata = new_paths  # type: ignore[attr-defined]
+        raise error
     print(f"  -> paradata: {', '.join(new)}" if new_paths else "  -> (no paradata emitted by this stage)")
     return new_paths
 
@@ -364,20 +384,58 @@ def _prepare_document_json_bridge(document_json: Optional[str], doc_id: Optional
     return scratch_dir
 
 
-def _collect_document_json_output(scratch_dir: Path, doc_id: str, document_json_out: str) -> None:
-    # The seeded name, even when the record inside is keyed by another id: every stage
-    # writes back to the file it read (document_hook.write_document_block, atrium-project#68).
+def _collect_document_json_output(scratch_dir: Path, doc_id: str, document_json_out: str) -> bool:
+    """Copy the record the stages built to `document_json_out`; False when there is none to copy.
+
+    The seeded name, even when the record inside is keyed by another id: every stage writes back to
+    the file it read (document_hook.write_document_block, atrium-project#68). A record that was asked
+    for and not written fails the run (D13): `main()` then exits non-zero."""
     record = scratch_dir / f"{doc_id}.document.json"
     if not record.exists():
         print(
             f"[document] no document record was produced in {scratch_dir} — {document_json_out} was NOT written",
             file=sys.stderr,
         )
-        return
+        return False
     out_path = Path(document_json_out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(record, out_path)
     print(f"[document] Record written -> {out_path}", flush=True)
+    return True
+
+
+def summary_file_name(summary: Dict) -> str:
+    """`<run_id>-<first 8 hex digits of run_uuid>_ocr-postprocess_pipeline-run.json`: the run summary's
+    name, from the summary itself (its UTC `run_id` and its `run_uuid`), as `ParadataLogger.file_stem`
+    names a stage's file. The old `<YYMMDD-HHmmss>_pipeline-run.json`, the local start time alone, was
+    one name for two runs started in the same second, and the later overwrote the earlier."""
+    return f"{summary['run_id']}-{summary['run_uuid'].rsplit(':', 1)[-1][:8]}_{PIPELINE}_pipeline-run.json"
+
+
+def _merge_run_summary(
+    collected: List[str], paradata_dir: Path, summary_out: Optional[str], method: str, skipped_names: List[str]
+) -> str:
+    """Merge the stages' paradata into the run summary; return its path: `summary_out` when given,
+    else `summary_file_name()` in `paradata_dir`. merge_run_paradata() mints the run's id and uuid
+    when it writes the file it is given, so the summary is written under a temporary name first and
+    then renamed after its own record."""
+    if summary_out:
+        return merge_run_paradata(
+            json_paths=collected, out_path=summary_out, pipeline=PIPELINE, method=method, skipped_stages=skipped_names
+        )
+    paradata_dir.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=".pipeline-run-", suffix=".part", dir=str(paradata_dir))
+    os.close(handle)
+    try:
+        merged = merge_run_paradata(
+            json_paths=collected, out_path=temporary, pipeline=PIPELINE, method=method, skipped_stages=skipped_names
+        )
+        final = paradata_dir / summary_file_name(json.loads(Path(merged).read_text(encoding="utf-8")))
+        os.replace(merged, final)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    print(f"[paradata] Run summary → {final}", flush=True)
+    return str(final)
 
 
 def build_plan(settings: Dict, config_path: str) -> List[Dict]:
@@ -388,8 +446,6 @@ def build_plan(settings: Dict, config_path: str) -> List[Dict]:
     split_script = INPUT_FORMATS[fmt]["split_script"]
     stats_script = INPUT_FORMATS[fmt]["stats_script"]
 
-    strict = settings.get("strict")
-    strict_flag = [] if strict is None or fmt != "text" else ["--strict" if strict else "--no-strict"]
     origin_flag = ["--source-origin", settings["source_origin"]] if settings.get("source_origin") else []
     csv_flag = ["--input-csv", settings["input_csv"]] if settings.get("pass_input_csv") else []
 
@@ -398,7 +454,7 @@ def build_plan(settings: Dict, config_path: str) -> List[Dict]:
         split_stage = {
             "key": "split",
             "name": f"1. {split_script} ({fmt} -> {page_out_dir})",
-            "cmd": [py, split_script, settings["input_dir"], page_out_dir] + origin_flag + strict_flag,
+            "cmd": [py, split_script, settings["input_dir"], page_out_dir] + origin_flag,
             # Both split scripts emit paradata (page_split's tag said "[no log]" until #31 Phase 5).
             "logged": True,
         }
@@ -423,7 +479,7 @@ def build_plan(settings: Dict, config_path: str) -> List[Dict]:
             "name": f"3. extract text [{settings['method']}] (stats.csv -> {settings['text_dir']})",
             # (#31 Phase 5) every extractor takes --input-csv; a plan without the flag
             # (ALTO/JSON, no --input-csv) is unchanged: the extractor reads the config.
-            "cmd": [py, extract_script] + csv_flag + strict_flag,
+            "cmd": [py, extract_script] + csv_flag,
             "logged": True,
         },
         {
@@ -516,16 +572,10 @@ def main() -> int:
     ap.add_argument(
         "--summary-out",
         default=None,
-        help="Path for the merged run summary (default: <paradata-dir>/<run_id>_pipeline-run.json).",
+        help="Path for the merged run summary (default: "
+        "<paradata-dir>/<run_id>-<8 hex of its run_uuid>_ocr-postprocess_pipeline-run.json).",
     )
     ap.add_argument("--dry-run", action="store_true", help="Print the resolved plan without running anything.")
-    ap.add_argument(
-        "--strict",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="text-lines only: passed to text_split.py and extract_TEXT_2_TXT.py, which then exit non-zero (and "
-        "stop the pipeline) when a file failed or was read partially (default: [TEXT_INGEST].STRICT).",
-    )
     ap.add_argument(
         "--source-origin",
         default=None,
@@ -563,6 +613,16 @@ def main() -> int:
     doc_json_doc_id: Optional[str] = None
     if args.document_json or args.document_json_out:
         doc_json_doc_id = _single_input_doc_id(settings["input_dir"], settings["input_format"])
+        if not doc_json_doc_id:
+            # The record asked for cannot be built from this input folder: refuse before any stage runs
+            # (D13, atrium-project#84). It used to run every stage, skip the record with a line on
+            # stderr and exit 0.
+            print(
+                "[document] --document-json/--document-json-out need --input-dir to hold exactly one input "
+                f"file, and {settings['input_dir']} does not; nothing was run",
+                file=sys.stderr,
+            )
+            return 2
         doc_json_scratch_dir = _prepare_document_json_bridge(args.document_json, doc_json_doc_id)
         if doc_json_scratch_dir is not None:
             settings["document_json_dir"] = str(doc_json_scratch_dir)
@@ -602,10 +662,6 @@ def main() -> int:
         + (f" page_text_dir={settings['page_text_dir']}" if settings["input_format"] == "text" else "")
     )
 
-    if args.strict is not None and settings["input_format"] != "text":
-        print(f"  ! WARNING: --strict/--no-strict only applies to --method text-lines; ignored for {settings['method']}.",
-              file=sys.stderr)  # fmt: skip
-
     # Pre-flight: a skipped stage's output must already exist for downstream stages.
     # A None output (e.g. "split" for formats with no split stage) has nothing
     # to check — it's a permanent no-op, not a stage the user chose to skip.
@@ -625,7 +681,6 @@ def main() -> int:
     collected: List[str] = []
     aborted: Optional[str] = None
     skipped_names = [st["name"] for st in plan if st["skip"]]
-    run_started = time.strftime("%y%m%d-%H%M%S")
     try:
         for st in plan:
             if st["skip"]:
@@ -635,30 +690,37 @@ def main() -> int:
     except RuntimeError as exc:
         aborted = str(exc)
         print(f"\nx Pipeline aborted: {exc}", file=sys.stderr)
+        # The failed stage's paradata (`action_status: failed`) are merged too: the summary says `failed`.
+        collected.extend(getattr(exc, "paradata", []))
         if collected:
-            print("  Merging paradata from completed stages before exiting...")
+            print("  Merging the paradata of the stages that ran before exiting...")
         else:
             return 1
 
     if doc_json_scratch_dir is not None and args.document_json_out:
-        _collect_document_json_output(doc_json_scratch_dir, doc_json_doc_id, args.document_json_out)
+        if not _collect_document_json_output(doc_json_scratch_dir, doc_json_doc_id, args.document_json_out):
+            # The record was asked for and is missing: not a complete run (D13), even when every
+            # stage exited 0. It used to exit 0 with only a line on stderr.
+            aborted = aborted or f"the document record {args.document_json_out} was not written"
 
     if not collected:
         print("\nNo paradata logs were produced; nothing to merge.")
         if skipped_names:
             print(f"  Skipped stages: {', '.join(skipped_names)}")
+        if aborted:
+            print(f"  Not complete: {aborted}", file=sys.stderr)
+            return 1
         return 0
 
-    summary_out = args.summary_out or str(paradata_dir / f"{run_started}_pipeline-run.json")
-    merged = merge_run_paradata(
-        json_paths=collected,
-        out_path=summary_out,
-        pipeline="ocr-postprocess",
-        method=settings["method"],
-        skipped_stages=skipped_names,
-    )
+    merged = _merge_run_summary(collected, paradata_dir, args.summary_out, settings["method"], skipped_names)
 
     data = json.loads(Path(merged).read_text(encoding="utf-8"))
+    if aborted:
+        # Not a complete run (D13), whatever its stages' paradata say: a stage that crashed before it
+        # could write them, or a record asked for and not written, left a summary that said
+        # `completed`.
+        data.update(action_status="failed", error=aborted)
+        Path(merged).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     # An aborted run still merges the paradata of the stages that did finish (it is evidence of what
     # was produced), but it is not a complete run: it said so on stderr and then exited 0, so a SLURM
     # job, a Kubernetes Job or CI that classify crashed in read "success" over stale or partial outputs.

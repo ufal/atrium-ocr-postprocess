@@ -29,13 +29,14 @@ With [DOCUMENT].JSON_DIR set, pages/content are accreted into `<file>.document.j
 exactly like the other extractors (engine "text-lines"); for a born-digital record the
 document_hook guard keeps them out (see docs/text_inputs.md).
 
-A page, a line table or a document record that fails costs that page or document
-only (logged as a skip). The exit status is 0 unless --strict (or [TEXT_INGEST].STRICT)
-is set and something failed; an unreadable statistics CSV or a bad configuration
-stops the stage (1 / 2).
+A page, a line table or a document record that fails fails the stage (D13,
+atrium-project#84): the document gets no line table and no record (a failed page's
+text from an earlier run is removed), the other documents are still written, the
+paradata say `failed` and the exit status is 1. An unreadable statistics CSV or a bad
+configuration stops the stage before anything is written (1 / 2).
 
 Usage:
-    python extract_TEXT_2_TXT.py [--input-csv CSV] [--output-dir DIR] [--lines-dir DIR] [--strict | --no-strict]
+    python extract_TEXT_2_TXT.py [--input-csv CSV] [--output-dir DIR] [--lines-dir DIR]
 """
 
 from __future__ import annotations
@@ -75,12 +76,6 @@ def _parse_args(argv: Optional[list] = None) -> argparse.Namespace:
         "--lines-dir",
         default=None,
         help=f"Line table output dir (default: [EXTRACT].OUTPUT_LINES_TEXT, {DEFAULT_LINES_DIR}).",
-    )
-    parser.add_argument(
-        "--strict",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="Exit with status 1 if any page or document failed (default: [TEXT_INGEST].STRICT, else false).",
     )
     return parser.parse_args(argv)
 
@@ -143,9 +138,6 @@ def main(argv: Optional[list] = None) -> int:
     cfg.read(CONFIG_PATH, encoding="utf-8")
     try:
         _limits, options = text_formats.load_settings(cfg)
-        strict = (
-            args.strict if args.strict is not None else text_formats.config_bool(cfg, "TEXT_INGEST", "STRICT", False)
-        )
     except ValueError as exc:
         print(f"CRITICAL ERROR: invalid configuration in {CONFIG_PATH}: {exc}", file=sys.stderr)
         return 2
@@ -171,34 +163,6 @@ def main(argv: Optional[list] = None) -> int:
             )
             return 2
 
-    try:
-        df = document_hook.read_page_index(input_csv)  # imports pandas lazily
-    except FileNotFoundError:
-        print(f"CRITICAL ERROR: Could not find input file {input_csv}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # a damaged or unreadable CSV (pandas ParserError, EmptyDataError, …)
-        print(f"CRITICAL ERROR: cannot read {input_csv}: {type(exc).__name__}: {exc}", file=sys.stderr)
-        return 1
-    missing = {"file", "page", "path"} - set(df.columns)
-    if missing:
-        print(f"CRITICAL ERROR: {input_csv} lacks column(s) {', '.join(sorted(missing))}", file=sys.stderr)
-        return 1
-    df = df.dropna(subset=["file", "page", "path"])
-    print(f"Loaded {len(df)} pages to extract.")
-    if df.empty:
-        print("No pages to extract.")
-        return 0
-
-    tasks = []
-    bad_rows = []
-    for _, row in df.iterrows():
-        try:
-            page = int(row["page"])
-        except (TypeError, ValueError):
-            bad_rows.append(f"{row['file']}: page {row['page']!r}")
-            continue
-        tasks.append((str(row["file"]), page, str(row["path"])))
-
     labels = _LabelIndex()
     _logger = ParadataLogger(
         program=document_hook.PROGRAM_NAME,
@@ -207,23 +171,64 @@ def main(argv: Optional[list] = None) -> int:
             "method": "text-lines",
             "max_line_chars": options.max_line_chars,
             "keep_blank_lines": options.keep_blank_lines,
-            "strict": bool(strict),
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt", "csv"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     # No log_component(): stdlib + text_formats' pure-Python normalization only.
 
     doc_json_dir = document_hook.resolve_document_json_dir(cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
-    ok = failed = failed_docs = 0
+    ok = 0
+    skips = document_hook.StageSkips(_logger)  # D13: a failed page, line table or record fails the stage
+    failed_docs: set = set()
     table_rows: Dict[str, List[Dict[str, object]]] = {}
     read: List[object] = [input_csv]
     written: List[object] = []
+    tasks: List[Tuple[str, int, str]] = []
+    bad_rows: List[Tuple[str, str, str]] = []
+    csv_name = os.path.basename(str(input_csv))
+    # The page list is read inside the try, so a missing, unreadable or empty one fails the paradata
+    # too (D13).
     try:
-        for bad in bad_rows:
-            failed += 1
-            _logger.log_skip(bad, "text-lines extraction skipped: page number is not an integer")
+        try:
+            df = document_hook.read_page_index(input_csv)  # imports pandas lazily
+        except FileNotFoundError:
+            print(f"CRITICAL ERROR: Could not find input file {input_csv}", file=sys.stderr)
+            _logger.fail(f"the page statistics CSV {csv_name} was not found")
+            return 1
+        except Exception as exc:  # a damaged or unreadable CSV (pandas ParserError, EmptyDataError, …)
+            print(f"CRITICAL ERROR: cannot read {input_csv}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            _logger.fail(f"cannot read {csv_name}: {type(exc).__name__}: {exc}")
+            return 1
+        missing = {"file", "page", "path"} - set(df.columns)
+        if missing:
+            print(f"CRITICAL ERROR: {input_csv} lacks column(s) {', '.join(sorted(missing))}", file=sys.stderr)
+            _logger.fail(f"{csv_name} lacks column(s) {', '.join(sorted(missing))}")
+            return 1
+        print(f"Loaded {len(df)} pages to extract.")
+        if df.empty:
+            return document_hook.no_pages_to_extract(_logger, input_csv)
+
+        for number, (_, row) in enumerate(df.iterrows(), 2):  # line 1 is the header
+            blank = [column for column, empty in row[["file", "page", "path"]].isna().items() if empty]
+            file_id = "" if "file" in blank else str(row["file"])
+            if blank:
+                # A row without its file, page or path is a page that cannot be read: it fails, as
+                # the others do (D13). It used to be dropped without a word.
+                bad_rows.append((file_id, f"{csv_name} line {number}", f"no {', '.join(blank)} in the row"))
+                continue
+            try:
+                page = int(row["page"])
+            except (TypeError, ValueError):
+                bad_rows.append((file_id, f"{row['file']}: page {row['page']!r}", "page number is not an integer"))
+                continue
+            tasks.append((file_id, page, str(row["path"])))
+
+        for file_id, bad, reason in bad_rows:
+            skips.skip(bad, f"text-lines extraction failed: {reason}")
+            if file_id:
+                failed_docs.add(file_id)
         for file_id, page, path in tasks:
             out_path = Path(output_dir) / file_id / f"{file_id}-{page}.txt"
             try:
@@ -237,8 +242,9 @@ def main(argv: Optional[list] = None) -> int:
                 # Unchanged text keeps its file time, so classify's resume still skips it.
                 document_hook.write_text_if_changed(out_path, "\n".join(lines), newline="\n")
             except (OSError, text_formats.IngestError) as exc:
-                failed += 1
-                _logger.log_skip(path, f"text-lines extraction failed: {exc}")
+                skips.skip(path, f"text-lines extraction failed: {exc}")
+                failed_docs.add(file_id)
+                out_path.unlink(missing_ok=True)  # an earlier run's text of this page is stale now
                 print(f"  failed {path}: {exc}", file=sys.stderr)
                 continue
             ok += 1
@@ -253,25 +259,23 @@ def main(argv: Optional[list] = None) -> int:
             )
 
         os.makedirs(lines_dir, exist_ok=True)
-        for file_id, rows in table_rows.items():
-            rows.sort(key=lambda r: (r["page_num"], r["line_num"]))
+        # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
+        _logger.set_parameter("ocr_engine", "text-lines")
+        for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
+            if doc_id in failed_docs:
+                continue  # nothing partial (D13): a document with a failed page gets no line table and no record
+            table = os.path.join(lines_dir, f"{doc_id}.csv")
+            rows = sorted(table_rows.get(doc_id, []), key=lambda r: (r["page_num"], r["line_num"]))
             try:
-                with open(os.path.join(lines_dir, f"{file_id}.csv"), "w", encoding="utf-8", newline="") as fh:
+                with open(table, "w", encoding="utf-8", newline="") as fh:
                     writer = csv.DictWriter(fh, fieldnames=LINE_TABLE_COLUMNS)
                     writer.writeheader()
                     writer.writerows(rows)
             except OSError as exc:
-                failed_docs += 1
-                _logger.log_skip(file_id, f"line table not written: {exc}")
-                print(f"  line table for {file_id} not written: {exc}", file=sys.stderr)
+                Path(table).unlink(missing_ok=True)  # nothing partial of it either
+                skips.skip(doc_id, f"line table not written: {exc}")
+                print(f"  line table for {doc_id} not written: {exc}", file=sys.stderr)
                 continue
-            written.append(os.path.join(lines_dir, f"{file_id}.csv"))
-            _logger.log_success("csv")
-
-        # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
-        _logger.set_parameter("ocr_engine", "text-lines")
-        document_hook.name_files(_logger, read, written)
-        for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
             try:
                 pages, content = document_hook.pages_and_content_from_text(output_dir, doc_id, page_ids)
                 document_hook.write_document_block(
@@ -281,15 +285,23 @@ def main(argv: Optional[list] = None) -> int:
                     set_blocks={"content": content} if pages else None,
                     logger=_logger,
                 )
-            except Exception as exc:  # one record that fails validation costs that document only
-                failed_docs += 1
-                _logger.log_skip(doc_id, f"document record not written: {type(exc).__name__}: {exc}")
+            except Exception as exc:  # a record that fails validation fails its document (and the stage)
+                Path(table).unlink(missing_ok=True)  # and the document keeps no line table either
+                skips.skip(doc_id, f"document record not written: {type(exc).__name__}: {exc}")
                 print(f"  document record for {doc_id} not written: {type(exc).__name__}: {exc}", file=sys.stderr)
-        total = ok + failed
+                continue
+            written.append(table)
+            _logger.log_success("csv")
+        document_hook.name_files(_logger, read, written)
+        total = len(tasks) + len(bad_rows)
         print(f"Extraction complete. Success rate: {ok / total:.2%}" if total else "Nothing extracted.")
+        status = skips.exit_status(total)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=len(tasks) + len(bad_rows), processed_total=ok)
-    return 1 if strict and (failed or failed_docs) else 0
+    return status
 
 
 if __name__ == "__main__":

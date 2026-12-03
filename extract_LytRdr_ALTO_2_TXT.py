@@ -5,6 +5,11 @@ extract_LytRdr_ALTO_2_TXT.py
 Step 1: Extract and reorder text from ALTO XML files using LayoutReader in parallel.
 Fixed: Switched from word-level to line-level extraction. Trusts ABBYY's <TextLine>
        grouping to preserve tables and justified text structures.
+
+(D13, atrium-project#84) A page that fails — an ALTO that cannot be read (parse_alto_xml),
+or LayoutReader out of memory even at the smallest window — fails the stage: its text
+from an earlier run is removed, its document gets no record, the paradata say `failed`
+and the exit status is 1. A page whose text is already current is a resume.
 """
 
 import argparse
@@ -105,12 +110,19 @@ def init_worker():
 
 
 def parse_alto_xml(xml_path):
-    """Parses ALTO XML to extract unified TextLines and their collective bounding boxes."""
+    """Parses ALTO XML to extract unified TextLines and their collective bounding boxes.
+
+    Strict, as the service's ``parse_alto_xml_lines(strict=True)`` (service/utils.py): a file that is
+    not well-formed XML, has no <Page>, or whose <Page> WIDTH or HEIGHT is not a number raises
+    ValueError, and the page fails (D13, atrium-project#84). It used to come back empty, and was
+    written as an empty page and counted a success: a broken file read as a blank page. A page
+    without text still comes back empty.
+    """
     try:
         tree = ET.parse(xml_path)
         root = tree.getroot()
-    except Exception:
-        return [], [], (0, 0)
+    except Exception as e:
+        raise ValueError(f"{xml_path} is not well-formed XML ({e})") from e
 
     ns = {"alto": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
 
@@ -119,15 +131,15 @@ def parse_alto_xml(xml_path):
 
     page = root.find(".//alto:Page", ns) if ns else root.find(".//Page")
     if page is None:
-        return [], [], (0, 0)
+        raise ValueError(f"{xml_path} has no <Page> element, so it is not ALTO")
 
     # A missing size or coordinate counts as 0, as in the service (service/utils.parse_alto_xml_lines):
     # the page and its text are kept; it used to drop the page, or the String (atrium-project#72).
     try:
         page_w = int(float(page.attrib.get("WIDTH", 0)))
         page_h = int(float(page.attrib.get("HEIGHT", 0)))
-    except (ValueError, TypeError):
-        return [], [], (0, 0)
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"the <Page> of {xml_path} has a WIDTH or HEIGHT that is not a number ({e})") from e
 
     lines = []
     boxes = []
@@ -397,21 +409,9 @@ def _parse_args(argv=None) -> argparse.Namespace:
 def main(argv=None):
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here too.
     input_csv = _parse_args(argv).input_csv or INPUT_CSV
-    if not Path(input_csv).exists():
-        print(f"Error: {input_csv} not found.")
-        sys.exit(1)
 
-    df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
-    print(f"Loaded {len(df)} pages to extract.")
-
-    tasks = []
-    for _, row in df.iterrows():
-        # Ensure your CSV has these columns
-        tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
-
-    use_cuda = torch.cuda.is_available()
-    print(f"Device: {'CUDA' if use_cuda else 'CPU'}")
-
+    # The logger first: a page list that is missing or empty, or a model that does not load, fails
+    # the stage's paradata too (D13).
     _logger = ParadataLogger(
         program="ocr-postprocess",
         config={
@@ -420,20 +420,40 @@ def main(argv=None):
             "lr_model": name_only(str(LR_MODEL), local_only=True),
             "n_workers": MAX_WORKERS,
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     _logger.log_component("layoutlmv3")  # CC BY-NC-SA 4.0 attaches to LR outputs
     # The reading order shaped the text: a parameter, under the service's key and value (/process).
     _logger.set_parameter("reading_order", "layoutreader")
-    _total_inputs = len(tasks)
-
-    _doc_cfg = configparser.ConfigParser()
-    _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
-    _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
+    _total_inputs = 0
 
     try:
+        if not Path(input_csv).exists():
+            print(f"Error: {input_csv} not found.")
+            _logger.fail(f"the page statistics CSV {os.path.basename(input_csv)} was not found")
+            return 1
+
+        df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
+        print(f"Loaded {len(df)} pages to extract.")
+
+        tasks = []
+        for _, row in df.iterrows():
+            # Ensure your CSV has these columns
+            tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
+        if not tasks:
+            # Before the model is loaded; the success rate below divided by zero here.
+            return document_hook.no_pages_to_extract(_logger, input_csv)
+        _total_inputs = len(tasks)
+
+        use_cuda = torch.cuda.is_available()
+        print(f"Device: {'CUDA' if use_cuda else 'CPU'}")
+
+        _doc_cfg = configparser.ConfigParser()
+        _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
+        _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
+
         if use_cuda:
             # CUDA: Sequential execution
             print("CUDA detected: Running sequentially.")
@@ -451,12 +471,16 @@ def main(argv=None):
                     )
                 )
 
-        success_count = sum(results)
-        print(f"Extraction complete. Success rate: {success_count / len(results):.2%}")
-        # log skipped files based on absent results
+        if results:
+            print(f"Extraction complete. Success rate: {sum(results) / len(results):.2%}")
+        skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
+        failed_docs = set()
         for t, r in zip(tasks, results, strict=True):
             if not r:
-                _logger.log_skip(t[0], "layoutreader processing failed")
+                skips.skip(t[2], "layoutreader processing failed")
+                failed_docs.add(str(t[0]))
+                # Nothing partial (D13): no text of this page from an earlier run, no record of its document.
+                Path(document_hook.page_text_file(OUTPUT_TEXT_DIR, t[0], t[1])).unlink(missing_ok=True)
             else:
                 _logger.log_success("txt")
         done = [t for t, r in zip(tasks, results, strict=True) if r]
@@ -469,6 +493,8 @@ def main(argv=None):
         # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
         _logger.set_parameter("ocr_engine", f"layoutreader:{name_only(str(LR_MODEL), local_only=True)}")
         for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
+            if doc_id in failed_docs:
+                continue
             pages, content = document_hook.pages_and_content_from_text(OUTPUT_TEXT_DIR, doc_id, page_ids)
             document_hook.write_document_block(
                 _document_json_dir,
@@ -477,10 +503,15 @@ def main(argv=None):
                 set_blocks={"content": content} if pages else None,
                 logger=_logger,
             )
+        status = skips.exit_status(_total_inputs)
 
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

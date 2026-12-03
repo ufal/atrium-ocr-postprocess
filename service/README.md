@@ -263,14 +263,17 @@ curl -X POST "http://localhost:8000/build_record" \
   docproc, whose `needsAtr` pages the ATR read; `document_json` (optional): the AMČR seed, or a record
   page-classification already wrote (its page rows must be pages of the original); `doc_id` when no seed is sent;
   `score` (default `true`; `false` builds the record unscored, to inspect what docproc gives).
-* **Read** ([`docproc.py`](../docproc.py)): pages by `pageNumber`, blocks in `readingOrder`. A block's own
-  `lines[]` are its lines, each with its box (`bbox_precision: measured`); otherwise its `content` split at line
-  breaks, each line with the block's box (`derived`), and a block without a line break is one line. A table gives
-  one line per `cellGrid` row, its cells joined by a tab. An image block without text gives no line.
+* **Read** ([`docproc.py`](../docproc.py)): pages by `pageNumber`, blocks in `readingOrder`, which every block must
+  carry as an integer (a block without one fails the call, 422 `invalid_docproc`). A block's own `lines[]` are its
+  lines, each with its box (`bbox_precision: measured`); otherwise its `content` split at line breaks, each line with
+  the block's box (`derived`), and a block without a line break is one line. A table gives one line per `cellGrid`
+  row, its cells joined by a tab; a table without a grid gives the same rows from its `content`, read as an HTML
+  table (one line per `<tr>`) or a pipe table (its separator row dropped), and table markup that yields no row fails
+  the call. An image block without text gives no line.
 * **Written:** `source` (the seed's identity, and `origin`, `page_count`, `language`), `pages[]` (a row for every
   page of the original: `page_index`, `page`, `content_status`, and `canvas` when docproc gives the page a size),
   `lines[]` (from 1 per page in reading order, each with its docproc `block`, `text_source` and `bbox_precision`)
-  and `content.text`; the canvas carries the page's `user_unit` and an image's `pixel_ratio` when docproc gives
+  and `content.text` (the lines of one block on consecutive lines, a blank line between blocks and between pages); the canvas carries the page's `user_unit` and an image's `pixel_ratio` when docproc gives
   them (`userUnit`, `pixelRatio`); with `score`, every line's `categ`, `quality_score` and `lang`, each page's
   `quality_score` and `quality_band`, and `quality_summary`, as `/score_record` writes them. A page routed `empty` has
   `content_status: empty` and no score.
@@ -341,16 +344,16 @@ there is one (`too_large: …`, `corrupt: …`); a `limit_exceeded` body adds `l
 `cause` (informational, not registered: it may change; `reason` is the stable one), and a `415` lists the extensions
 the readers take as `accepted`.
 
-| Code | `reason`                 | Meaning                                                                                                                                                                                                                       | What to do                                                                                              |
-|------|--------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
-| 413  | `limit_exceeded`         | over `MAX_UPLOAD_MB` or a `[TEXT_INGEST]` size or count limit (`too_large`, `zip_limits_exceeded`)                                                                                                                            | split the document, or raise the setting `limit.env` names                                              |
-| 415  | `unsupported_media_type` | a kind of file this service does not read (`binary_content`, `image_needs_ocr`, `legacy_office_unsupported`, `archive_unsupported`)                                                                                           | send a kind in `accepted`; an image needs OCR first; convert DOC or XLS to DOCX or XLSX                 |
-| 422  | `invalid_record`         | the `document_json` / `document_record` part cannot be opened (not UTF-8 JSON, not an object, a newer `schema_version` major), or its `pages` or `lines` is not a list of objects                                             | send the record the previous stage returned, or none; update this service if the record is newer        |
-| 422  | `limit_exceeded`         | the PDF reader's time limit (`timeout`)                                                                                                                                                                                       | split the PDF or raise `ATRIUM_TEXT_INGEST_READER_TIMEOUT_S`; a retry of the same file will not help    |
-| 422  | `null`                   | a supported file that cannot be read (`corrupt`, `encrypted`, `malformed`, `no_text`, …), a JSON upload that does not parse, an ALTO upload that is not ALTO (`malformed`), or request validation (an unknown `task_type`, …) | repair or decrypt the file `cause` names; send ALTO with `task_type=alto`; fix the field `errors` names |
-| 500  | `null`                   | processing failure                                                                                                                                                                                                            | read the service log; retry once; report a repeat with the input                                        |
-| 501  | `null`                   | this deployment lacks a reader's optional dependency (`dependency_missing`: pypdfium2, lxml)                                                                                                                                  | use the published image, which has them, or install the dependency `detail` names                       |
-| 503  | `null`                   | the service is warming up, or shutting down                                                                                                                                                                                   | retry with backoff, against a live replica                                                              |
+| Code | `reason`                 | Meaning                                                                                                                                                                                                                                     | What to do                                                                                              |
+|------|--------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| 413  | `limit_exceeded`         | over `MAX_UPLOAD_MB` or a `[TEXT_INGEST]` size or count limit (`too_large`, `zip_limits_exceeded`)                                                                                                                                          | split the document, or raise the setting `limit.env` names                                              |
+| 415  | `unsupported_media_type` | a kind of file this service does not read (`binary_content`, `image_needs_ocr`, `legacy_office_unsupported`, `archive_unsupported`)                                                                                                         | send a kind in `accepted`; an image needs OCR first; convert DOC or XLS to DOCX or XLSX                 |
+| 422  | `invalid_record`         | the `document_json` / `document_record` part cannot be opened (not UTF-8 JSON, not an object, a newer `schema_version` major), or its `pages` or `lines` is not a list of objects; on `/build_record` also a seed the record schema refuses | send the record the previous stage returned, or none; update this service if the record is newer        |
+| 422  | `limit_exceeded`         | the PDF reader's time limit (`timeout`); a content limit that trims, skips or stops a result, on `/process`, `/build_record` and `/score_record` (D13)                                                                                      | split the PDF or raise `ATRIUM_TEXT_INGEST_READER_TIMEOUT_S`; a retry of the same file will not help    |
+| 422  | `null`                   | a supported file that cannot be read (`corrupt`, `encrypted`, `malformed`, `no_text`, …), a JSON upload that does not parse, an ALTO upload that is not ALTO (`malformed`), or request validation (an unknown `task_type`, …)               | repair or decrypt the file `cause` names; send ALTO with `task_type=alto`; fix the field `errors` names |
+| 500  | `null`                   | processing failure                                                                                                                                                                                                                          | read the service log; retry once; report a repeat with the input                                        |
+| 501  | `null`                   | this deployment lacks a reader's optional dependency (`dependency_missing`: pypdfium2, lxml)                                                                                                                                                | use the published image, which has them, or install the dependency `detail` names                       |
+| 503  | `null`                   | the service is warming up, or shutting down                                                                                                                                                                                                 | retry with backoff, against a live replica                                                              |
 
 ```json
 {"status": 413, "reason": "limit_exceeded",
@@ -396,8 +399,10 @@ defaults.
 `/build_record` returns nothing partial: a docproc it cannot read completely fails the call. A 200 from any endpoint
 can still be a result a limit shaped, and it says so:
 
-- **`limits_applied`** (also in the paradata): `split`, a long line or page read in pieces and classified in full.
-  [Limits](#limits) says which limit produces it. A limit that would trim, skip or stop content fails the call
+- **`limits_applied`** (also in the paradata): `split`, a long line or page read in pieces and classified in full
+  ([Limits](#limits) says which limit produces it); `sampled`, a part of a document the reader leaves out by design
+  (page headers and footers, footnotes with `NOTES = skip`, e-mail attachments, a ZIP bundle's metadata files or a
+  second copy of a page, an EPUB's spine items that are not HTML). A limit that would trim, skip or stop content fails the call
   instead (`422 limit_exceeded`, nothing returned): repeated spreadsheet cells over the cap, a line's tokens past
   the perplexity model's length, a ZIP member over the size limit, a page whose reading order could not be computed
   for lack of memory, a line that failed perplexity even alone.
@@ -405,9 +410,10 @@ can still be a result a limit shaped, and it says so:
   text should come from the ATR instead.
 - **`/score_record`'s `pages`**: `lines_scored` and `skipped_empty`.
 
-One case is not reported: `/process` answers 200 for a document read with a possible loss, such as recovered XML, a
-skipped bundle member or a bad record of a JSON Lines file, and its response does not say so. The batch pipeline
-marks such a file `partial` in its `ingest_report.csv`. Send documents for the record through `/build_record`.
+A document whose reading left content out or recovered it (recovered XML, a CSV re-read without its quoting, dropped
+characters, a skipped bundle member, a bad record of a JSON Lines file) is refused, 422 `content_lost`, as the batch
+pipeline fails it. One case passes: undecodable bytes replaced by U+FFFD answer 200, and the batch marks such a file
+`partial` in its `ingest_report.csv`. Send documents for the record through `/build_record`.
 
 ## Known limits
 
@@ -441,8 +447,8 @@ This table is the deployment-facing subset. The complete ledger — every variab
 image reads, including `MODEL_DIR`/`GPT2_MODEL_NAME`/`LAYOUT_MODEL_PATH`/`LANGID_CONFIG`
 and the other algorithmic knobs a deployment does not normally touch — is
 [`.env.example`](../.env.example) at the repo root, whose layout is fixed by
-[docs/templates/env.example.template](https://github.com/ufal/atrium-ocr-postprocess/blob/test/docs/templates/env.example.template) in ufal/atrium-project. The cross-service operator
-reference is [docs/k8s_deployment.md](https://github.com/ufal/atrium-ocr-postprocess/blob/test/docs/k8s_deployment.md) in that same repo.
+[docs/templates/env.example.template](https://github.com/ufal/atrium-project/blob/main/docs/templates/env.example.template) in ufal/atrium-project. The cross-service operator
+reference is [docs/k8s_deployment.md](https://github.com/ufal/atrium-project/blob/main/docs/k8s_deployment.md) in that same repo.
 
 `PORT` and `HOST` are read by `service/text_api.py`'s `__main__` block, which is what the `api` image's `ENTRYPOINT` runs.
 
@@ -497,7 +503,7 @@ at all. Draining also matters here because `/process` writes a `delete=False` te
 clause removes: a request killed by `SIGKILL` mid-flight leaves that file behind.
 
 A model that fails to load at startup deliberately raises, so a misconfigured deployment crash-loops on the startup
-probe rather than sitting "not ready" forever; see [docs/k8s_deployment.md](https://github.com/ufal/atrium-ocr-postprocess/blob/test/docs/k8s_deployment.md) ("Known limits") in the hub.
+probe rather than sitting "not ready" forever; see [docs/k8s_deployment.md](https://github.com/ufal/atrium-project/blob/main/docs/k8s_deployment.md) ("Known limits") in the hub.
 
 A clean shutdown exits **143** (128 + SIGTERM), not 0: uvicorn re-raises the captured signal on purpose so a
 supervisor sees the real cause. That is a normal stop, not a crash.

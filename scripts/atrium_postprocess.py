@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency client for the ATRIUM OCR post-processing API (release 2.0.0-beta).
+"""Zero-dependency client for the ATRIUM OCR post-processing API (release 2.0.1-beta).
 
 Two uses of a running instance of `service/text_api.py` (local server by default, remote via
 --base-url or the ATRIUM_AP_URL env variable):

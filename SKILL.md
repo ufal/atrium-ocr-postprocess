@@ -6,7 +6,7 @@ description: Builds the ATRIUM document record from the docproc layout (digital-
 # ATRIUM ocr-postprocess Skill 🧹
 
 This skill provides agent access to the **ATRIUM ocr-postprocess** service (formerly alto-postprocess): the
-record builder of the ATRIUM route (`POST /build_record`, release 2.0.0-beta: the record from the docproc, every line
+record builder of the ATRIUM route (`POST /build_record`, release 2.0.1-beta: the record from the docproc, every line
 scored) and language identification and quality classification of document lines (`POST /process`).
 It follows a **server-client** design: a FastAPI server (in `service/`) runs the
 models (LayoutReader, FastText, Qwen2.5-0.5B perplexity), and a zero-dependency
@@ -91,8 +91,9 @@ python3 scripts/atrium_postprocess.py --build-record report.docproc.json --seed 
 python3 scripts/atrium_postprocess.py --build-record report.docproc.json --doc-id C-TX-1 --no-score
 ```
 
-A docproc page that needs the ATR, a page that is neither listed nor routed empty, or a block whose text could not be
-read fails the build (422): nothing partial is returned.
+A docproc page that needs the ATR, a page that is neither listed nor routed empty, a block whose text could not be read
+or that has no reading order, a seed the record schema refuses, or a content limit that would trim the record fails
+the build (422): nothing partial is returned.
 
 ### 4. Write one upload's lines into a record (optional)
 
@@ -115,7 +116,8 @@ LayoutReader refuses the former (501) rather than answer in another order.
 
 1. Input kinds: with `--task-type auto` a `.txt` or `.json` is decided by its name and every other file by its
 content (an ALTO root, else a text-bearing document); pass `--task-type` explicitly rather than renaming files. A
-file read with content left out (records, rows or pages skipped) is refused (422 `content_lost`).
+file read with content left out or repaired (records, rows or pages skipped, broken XML recovered, characters
+dropped) is refused (422 `content_lost`).
 2. Category use: feed only Clear (and, with care, Noisy) lines into
 downstream NLP/translation; surface the quality_score when a decision is
 borderline rather than asserting the category alone.

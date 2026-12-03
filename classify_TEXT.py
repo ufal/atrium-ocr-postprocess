@@ -17,6 +17,13 @@ raises a shared `gpu_dead` event. CPU workers detect that — and a hard wall-cl
 timeout — instead of spinning forever, so a dead GPU worker fails the run loudly
 rather than hanging it.
 
+Failures (D13, atrium-project#84): a document fails when a listed page has no text, when
+a line's perplexity could not be computed (99999) or the line is longer than the model's
+token window (both refused by the service too), or on any other error. It writes no CSV
+and no record (a failed re-classification keeps the previous complete CSV, which the next
+run sees as stale), the other documents are still classified, the paradata say `failed`
+and the stage exits non-zero. A document whose output is current is a resume, not a failure.
+
 Input directory (#4): the text source defaults to [CLASSIFY] TEXT_DIR but is
 overridden by the LANGID_TEXT_DIR env var, which run_pipeline.py sets to the
 selected extraction method's output directory.
@@ -52,6 +59,7 @@ import pandas as pd
 from tqdm import tqdm
 
 import document_hook
+from atrium_limits import ContentLimitError
 from atrium_paradata import ParadataLogger, name_only
 from text_util import (
     _TRUSTED_FOREIGN_LANG_BASES,
@@ -74,6 +82,7 @@ from text_util import (
     PAGE_PPL_LONG_MIN_WC,
     PAGE_PPL_MIN_LONG_LINES,
     PERPLEXITY_THRESHOLD_MAX,
+    PPL_FAILED,
     PPL_INVERTED_MIN,
     ROT_HIGH_LANG_CONF,
     ROT_RATIO_INVERTED_MIN,
@@ -101,7 +110,9 @@ from text_util import (
     has_cz_diacs,
     is_all_caps_line,
     is_structured_line,
+    lines_over_window,
     merge_split_words,
+    perplexity_window,
     pre_filter_line,
     quality_word_set,
     remap_lang,
@@ -418,6 +429,35 @@ def row_from_signals(
     }
 
 
+def batch_perplexity(texts, model, tokenizer, device):
+    """What the GPU worker posts for one batch of lines: ``(perplexities, trimmed)`` — every line's
+    perplexity (``PPL_FAILED`` for one the model could not score) and how many of the lines it did
+    score are longer than its token window, so were scored on their start only. The CPU worker fails
+    the document on either (``check_perplexity``)."""
+    ppls = calculate_perplexity_batch(texts, model, tokenizer, device)
+    scored = [text for text, ppl in zip(texts, ppls, strict=True) if ppl != PPL_FAILED]
+    return ppls, lines_over_window(scored, tokenizer, perplexity_window(model))
+
+
+def check_perplexity(ppls, trimmed: int) -> None:
+    """Fail the document on a line the model could not score (perplexity 99999) or read only in part,
+    as the service refuses both (service/text_inference.py ``_note_perplexity``; D13, atrium-project#84).
+    Both used to be categorised: the unscorable line as the worst quality, the long one on its start."""
+    unscored = sum(1 for ppl in ppls if ppl == PPL_FAILED)
+    if unscored:
+        raise ContentLimitError(  # the service's tool_limits.PPL_BATCH_LINES
+            "ppl_batch_lines",
+            "skipped",
+            unscored,
+            "line(s) whose perplexity could not be computed (out of memory even on their own, or another error)"
+            + (f"; {trimmed} more line(s) longer than the perplexity model's token window" if trimmed else ""),
+        )
+    if trimmed:
+        raise ContentLimitError(
+            "ppl_max_tokens", "trimmed", trimmed, "line(s) longer than the perplexity model's token window"
+        )
+
+
 def gpu_inference_worker(task_queue: mp.Queue, result_dict: dict, model_name: str, gpu_dead=None):
     """
     Standalone background loop that consumes line batches and generates Perplexity
@@ -474,9 +514,9 @@ def gpu_inference_worker(task_queue: mp.Queue, result_dict: dict, model_name: st
                 break
 
             batch_id, texts = msg
-            ppls = calculate_perplexity_batch(texts, model, tokenizer, device)
+            result = batch_perplexity(texts, model, tokenizer, device)
             try:
-                result_dict[batch_id] = ppls
+                result_dict[batch_id] = result
             except (BrokenPipeError, OSError) as e:
                 print(f"[GPU Engine] Dropped result for batch {batch_id}: {e}", flush=True)
                 continue
@@ -485,11 +525,11 @@ def gpu_inference_worker(task_queue: mp.Queue, result_dict: dict, model_name: st
             continue
         except Exception as e:
             # Don't bury a GPU failure as perplexity 0.0 — downstream that reads as "very
-            # low perplexity" and silently promotes garbage to "Clear". Use a high sentinel
-            # so affected lines score as low quality and stand out in the CSV instead.
+            # low perplexity" and silently promotes garbage to "Clear". Post the failure
+            # sentinel instead: the CPU worker fails the document on it (check_perplexity, D13).
             print(f"[GPU Engine Error] Processing batch: {e}", flush=True)
             if "msg" in locals() and msg != "STOP":
-                result_dict[msg[0]] = [99999.0] * len(msg[1])
+                result_dict[msg[0]] = ([PPL_FAILED] * len(msg[1]), 0)
 
 
 # (#7 Tier 1) Module-level config read (mirrors text_util) so spawned
@@ -604,7 +644,8 @@ def process_and_write_batch_cpu(
                 f"of batch {batch_id}; GPU worker unresponsive."
             )
 
-    ppls = result_dict.pop(batch_id)
+    ppls, trimmed = result_dict.pop(batch_id)
+    check_perplexity(ppls, trimmed)  # D13: before a row of this batch is written
 
     results = []
     for i in range(len(lines)):
@@ -1090,7 +1131,8 @@ def process_document(task):
             txt_path = page_text_path(text_dir, file_id, page_id)
 
             if not txt_path.exists():
-                continue
+                # A listed page without its text: the document would be classified without it (D13).
+                raise FileNotFoundError(f"page {page_id} of {file_id} has no text file ({txt_path})")
 
             with open(txt_path, "r", encoding="utf-8") as f:
                 lines = f.readlines()
@@ -1204,12 +1246,12 @@ def process_document(task):
 def incomplete_reason(total_documents: int, failed_documents: int, gpu_was_lost: bool) -> Optional[str]:
     """Why this stage must exit non-zero, or None when it completed.
 
-    A stage that classified nothing, or lost its GPU worker, did not complete: run_pipeline, a SLURM
-    job or CI must not read exit 0 over missing or partial outputs. Some documents failing while the
-    rest were classified is not a failed stage (aggregation of the finished ones is still wanted; each
-    failure is in the paradata's skipped_files_detail and is warned about).
+    A stage that failed a document, or lost its GPU worker, did not complete (D13, atrium-project#84):
+    run_pipeline, a SLURM job or CI must not read exit 0 over missing or partial outputs. Each failure
+    is in the paradata's skipped_files_detail; the documents that were classified are kept, and a
+    re-run resumes them. Some documents failing while the rest were classified used to exit 0.
     """
-    if gpu_was_lost or (total_documents and failed_documents == total_documents):
+    if gpu_was_lost or failed_documents:
         return (
             f"[Main] Classification did not complete: {failed_documents} of {total_documents} document(s) failed"
             + ("; the GPU worker was lost" if gpu_was_lost else "")
@@ -1323,31 +1365,8 @@ def main(argv=None):
     TRUSTED_FOREIGN_LANG_BASES = config.get("CLASSIFY", "TRUSTED_FOREIGN_LANGS", fallback=DEFAULT_TRUSTED_FOREIGN_LANGS)
     _TRUSTED_FOREIGN_LANG_BASES = [lang.strip() for lang in TRUSTED_FOREIGN_LANG_BASES.split(",") if lang.strip()]
 
-    out_dir = Path(OUTPUT_DIR)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    print(f"[Main] Classifying text from: {TEXT_DIR}")
-
-    df = load_page_index(INPUT_CSV)
-    sort_cols = ["file", "page", "line_order"] if "line_order" in df.columns else ["file", "page"]
-    df = df.sort_values(by=sort_cols)
-
-    manager = mp.Manager()
-    task_queue = manager.Queue()
-    result_dict = manager.dict()
-    gpu_dead = manager.Event()  # (#6) shared liveness signal for the GPU worker
-
-    from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
-
-    print(f"[Main] Ensuring {MODEL_NAME} is cached...")
-    AutoTokenizer.from_pretrained(MODEL_NAME)
-    AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype="auto")
-    print("[Main] Cache OK.")
-
-    gpu_process = mp.Process(target=gpu_inference_worker, args=(task_queue, result_dict, MODEL_NAME, gpu_dead))
-    gpu_process.start()
-
-    # With this:
+    # The logger before the model is downloaded and the GPU worker started: a crash in either fails
+    # the stage's paradata too (D13).
     from document_hook import PROGRAM_NAME
 
     logger = ParadataLogger(
@@ -1357,7 +1376,7 @@ def main(argv=None):
             "max_workers": WORKERS_MAX,
             "model_name": name_only(MODEL_NAME, local_only=True),
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["csv"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
@@ -1376,51 +1395,79 @@ def main(argv=None):
     _doc_cfg.read(config_path, encoding="utf-8")
     _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
 
-    grouped_tasks = []
-    for file_id, group in df.groupby("file"):
-        grouped_tasks.append(
-            (
-                str(file_id),
-                group,
-                TEXT_DIR,
-                OUTPUT_DIR,
-                BATCH_SIZE,
-                task_queue,
-                result_dict,
-                EXPECTED_LANGS,
-                _TRUSTED_FOREIGN_LANG_BASES,
-                gpu_dead,
-                GPU_WAIT_TIMEOUT,
-                _document_json_dir,
-            )
-        )
-
-    _foreign = outputs_outside_the_index(OUTPUT_DIR, (t[0] for t in grouped_tasks))
-    if _foreign:
-        print(
-            f"[Main] WARNING: {len(_foreign)} categorized CSV(s) in {OUTPUT_DIR} belong to documents not in "
-            f"{INPUT_CSV} (e.g. {', '.join(_foreign[:5])}). aggregate_STAT aggregates every CSV there: "
-            f"remove those whose inputs were deleted."
-        )
-
-    # Size the pool from the CPUs actually allocated to this process (SLURM cgroup /
-    # --cpus-per-task) rather than the node's total core count, and reserve one core for
-    # the GPU worker + manager so the GPU engine isn't starved while it initialises CUDA.
-    # Oversubscribing (e.g. 32 busy-polling workers on 16 allocated cores) can stall GPU
-    # startup for minutes and is a prime suspect for the perplexity worker never going
-    # "ready".
-    try:
-        available_cores = len(os.sched_getaffinity(0))
-    except AttributeError:  # sched_getaffinity is Linux-only
-        available_cores = mp.cpu_count()
-    max_cores = max(1, min(available_cores - 1, WORKERS_MAX))
-    print(f"Starting {max_cores} CPU Document Processors...")
-
     total_processed = 0
-    total_tasks = len(grouped_tasks)
-    failed_documents = 0
+    total_tasks = 0
+    # A resume (the output is current) is not a failure; a failed document fails the stage (D13).
+    skips = document_hook.StageSkips(logger)
+    task_queue = gpu_dead = gpu_process = None
 
     try:
+        out_dir = Path(OUTPUT_DIR)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        print(f"[Main] Classifying text from: {TEXT_DIR}")
+
+        df = load_page_index(INPUT_CSV)
+        sort_cols = ["file", "page", "line_order"] if "line_order" in df.columns else ["file", "page"]
+        df = df.sort_values(by=sort_cols)
+
+        manager = mp.Manager()
+        task_queue = manager.Queue()
+        result_dict = manager.dict()
+        gpu_dead = manager.Event()  # (#6) shared liveness signal for the GPU worker
+
+        from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
+
+        print(f"[Main] Ensuring {MODEL_NAME} is cached...")
+        AutoTokenizer.from_pretrained(MODEL_NAME)
+        AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype="auto")
+        print("[Main] Cache OK.")
+
+        gpu_process = mp.Process(target=gpu_inference_worker, args=(task_queue, result_dict, MODEL_NAME, gpu_dead))
+        gpu_process.start()
+
+        grouped_tasks = []
+        for file_id, group in df.groupby("file"):
+            grouped_tasks.append(
+                (
+                    str(file_id),
+                    group,
+                    TEXT_DIR,
+                    OUTPUT_DIR,
+                    BATCH_SIZE,
+                    task_queue,
+                    result_dict,
+                    EXPECTED_LANGS,
+                    _TRUSTED_FOREIGN_LANG_BASES,
+                    gpu_dead,
+                    GPU_WAIT_TIMEOUT,
+                    _document_json_dir,
+                )
+            )
+
+        total_tasks = len(grouped_tasks)
+
+        _foreign = outputs_outside_the_index(OUTPUT_DIR, (t[0] for t in grouped_tasks))
+        if _foreign:
+            print(
+                f"[Main] WARNING: {len(_foreign)} categorized CSV(s) in {OUTPUT_DIR} belong to documents not in "
+                f"{INPUT_CSV} (e.g. {', '.join(_foreign[:5])}). aggregate_STAT aggregates every CSV there: "
+                f"remove those whose inputs were deleted."
+            )
+
+        # Size the pool from the CPUs actually allocated to this process (SLURM cgroup /
+        # --cpus-per-task) rather than the node's total core count, and reserve one core for
+        # the GPU worker + manager so the GPU engine isn't starved while it initialises CUDA.
+        # Oversubscribing (e.g. 32 busy-polling workers on 16 allocated cores) can stall GPU
+        # startup for minutes and is a prime suspect for the perplexity worker never going
+        # "ready".
+        try:
+            available_cores = len(os.sched_getaffinity(0))
+        except AttributeError:  # sched_getaffinity is Linux-only
+            available_cores = mp.cpu_count()
+        max_cores = max(1, min(available_cores - 1, WORKERS_MAX))
+        print(f"Starting {max_cores} CPU Document Processors...")
+
         with ProcessPoolExecutor(max_workers=max_cores, initializer=init_cpu_worker) as executor:
             futures = {executor.submit(process_document, task): task[0] for task in grouped_tasks}
 
@@ -1431,7 +1478,7 @@ def main(argv=None):
                     result = future.result()
 
                     if not isinstance(result, dict):
-                        logger.log_skip(file_id, f"Unexpected return type: {type(result).__name__} = {result!r}")
+                        skips.skip(file_id, f"Unexpected return type: {type(result).__name__} = {result!r}")
                         tqdm.write(f"Warning: unexpected result for {file_id}: {result!r}")
                         continue
 
@@ -1450,36 +1497,39 @@ def main(argv=None):
                         if result.get("reclassified"):
                             tqdm.write(f"Re-classified (a page text changed since its output): {result['file_id']}")
                     elif status == "skipped":
-                        # (#11) record resume-skips so paradata reflects real work
-                        logger.log_skip(result["file_id"], result.get("reason", "output already exists (resume)"))
+                        # (#11) record resume-skips so paradata reflects real work; a resume is not a failure
+                        skips.skip(
+                            result["file_id"], result.get("reason", "output already exists (resume)"), resume=True
+                        )
                         tqdm.write(f"Skipped (already exists): {result['file_id']}")
                     else:
-                        failed_documents += 1
-                        logger.log_skip(result["file_id"], result["reason"])
-                        tqdm.write(f"Skipped {result['file_id']}: {result['reason']}")
+                        skips.skip(result["file_id"], result["reason"])
+                        tqdm.write(f"Failed {result['file_id']}: {result['reason']}")
 
                 except Exception as e:
-                    failed_documents += 1
-                    logger.log_skip(file_id, f"Worker crashed unexpectedly: {e}")
+                    skips.skip(file_id, f"Worker crashed unexpectedly: {e}")
                     tqdm.write(f"Error processing {file_id}: {e}")
 
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(logger, exc)
+        raise
     finally:
-        gpu_was_lost = gpu_dead.is_set()
-        task_queue.put("STOP")
-        gpu_process.join(timeout=30)
-        if gpu_process.is_alive():
-            gpu_process.terminate()
+        gpu_was_lost = gpu_dead is not None and gpu_dead.is_set()
+        if gpu_process is not None:
+            task_queue.put("STOP")
+            gpu_process.join(timeout=30)
+            if gpu_process.is_alive():
+                gpu_process.terminate()
 
+        # Before finalize(), so the paradata of a stage that did not complete say `failed` (D13). A
+        # crash has already said so, naming its exception.
+        _incomplete = incomplete_reason(total_tasks, len(skips.failed), gpu_was_lost)
+        if _incomplete and logger.action_status != "failed":
+            logger.fail(_incomplete)
         logger.finalize(input_total=total_tasks)
 
-    _incomplete = incomplete_reason(total_tasks, failed_documents, gpu_was_lost)
     if _incomplete:
         raise SystemExit(_incomplete)
-    if failed_documents:
-        print(
-            f"[Main] WARNING: {failed_documents} of {total_tasks} document(s) were not classified "
-            f"(see the paradata's skipped_files_detail); the rest are done."
-        )
 
     print(f"All done! Processed {total_processed} total lines.")
 

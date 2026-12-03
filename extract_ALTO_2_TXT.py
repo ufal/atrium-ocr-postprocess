@@ -20,6 +20,9 @@ History / fixes
   published image no longer resolves a `git+` dependency at run time. The
   extracted text is byte-identical to the CLI's stdout — see
   tests/test_alto_tools.py.
+* (D13, atrium-project#84) a page that fails fails the stage: its text from an
+  earlier run is removed, its document gets no record, the paradata say `failed`
+  and the exit status is 1. A page whose text is already current is a resume.
 """
 
 import argparse
@@ -83,8 +86,7 @@ def extract_single_page(args: tuple) -> bool:
 
     # (#50) Run extraction in-process via the vendored `alto-tools -t` code path.
     # Any failure — unparseable XML, an unregistered namespace, a reading order
-    # this extractor cannot follow — is a skipped page, exactly as a non-zero
-    # exit status from the former subprocess was.
+    # this extractor cannot follow — is a failed page, which fails the stage (D13).
     try:
         extracted = alto_tools.text_from_file(str(xml_path))
     except Exception:
@@ -112,30 +114,13 @@ def _parse_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> int:
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here, so the
     # stats stage's CSV is the one extracted (it used to reach the stats stage only).
     input_csv = _parse_args(argv).input_csv or INPUT_CSV
 
     # 1. (#50) No external-binary check: the extractor is vendored in alto_tools.py
     #    and ships inside the image, so it can no longer be missing from PATH.
-
-    # 2. Parse and Process
-    try:
-        df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
-    except FileNotFoundError:
-        print(f"CRITICAL ERROR: Could not find input file {input_csv}")
-        sys.exit(1)
-
-    print(f"Loaded {len(df)} pages to extract.")
-
-    tasks = []
-    for _, row in df.iterrows():
-        tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
-
-    if not tasks:
-        print("No pages to extract.")
-        return
 
     _logger = ParadataLogger(
         program="ocr-postprocess",
@@ -144,7 +129,7 @@ def main(argv=None) -> None:
             "method": "alto-tools",
             "n_workers": MAX_WORKERS,
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
@@ -153,14 +138,33 @@ def main(argv=None) -> None:
     # explicit log_component call for the alto-tools method.
     # The reading order shaped the text: a parameter, under the service's key and value (/process).
     _logger.set_parameter("reading_order", "alto")
-    _total_inputs = len(tasks)
+    _total_inputs = 0
 
-    # (#2) Always finalize, and record per-file successes/skips.
-    _doc_cfg = configparser.ConfigParser()
-    _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
-    _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
-
+    # (#2) Always finalize, and record per-file successes/skips. The page list is read inside the
+    # try, so a missing or empty one fails the paradata too (D13).
     try:
+        # 2. Parse and Process
+        try:
+            df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
+        except FileNotFoundError:
+            print(f"CRITICAL ERROR: Could not find input file {input_csv}")
+            _logger.fail(f"the page statistics CSV {os.path.basename(input_csv)} was not found")
+            return 1
+
+        print(f"Loaded {len(df)} pages to extract.")
+
+        tasks = []
+        for _, row in df.iterrows():
+            tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
+
+        if not tasks:
+            return document_hook.no_pages_to_extract(_logger, input_csv)
+        _total_inputs = len(tasks)
+
+        _doc_cfg = configparser.ConfigParser()
+        _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
+        _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
+
         print(f"Extracting with {MAX_WORKERS} workers...")
         with concurrent.futures.ProcessPoolExecutor(max_workers=MAX_WORKERS) as executor:
             results = list(tqdm(executor.map(extract_single_page, tasks), total=len(tasks)))
@@ -168,11 +172,16 @@ def main(argv=None) -> None:
         if results:
             print(f"Extraction complete. Success rate: {sum(results) / len(results):.2%}")
 
+        skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
+        failed_docs = set()
         for t, r in zip(tasks, results, strict=True):
             if r:
                 _logger.log_success("txt")
             else:
-                _logger.log_skip(t[2], "alto-tools extraction failed")
+                skips.skip(t[2], "alto-tools extraction failed")
+                failed_docs.add(str(t[0]))
+                # Nothing partial (D13): no text of this page from an earlier run, no record of its document.
+                Path(document_hook.page_text_file(OUTPUT_TEXT_DIR, t[0], t[1])).unlink(missing_ok=True)
         done = [t for t, r in zip(tasks, results, strict=True) if r]
         document_hook.name_files(
             _logger,
@@ -186,6 +195,8 @@ def main(argv=None) -> None:
         # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
         _logger.set_parameter("ocr_engine", "alto-tools")
         for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
+            if doc_id in failed_docs:
+                continue
             pages, content = document_hook.pages_and_content_from_text(OUTPUT_TEXT_DIR, doc_id, page_ids)
             document_hook.write_document_block(
                 _document_json_dir,
@@ -195,9 +206,14 @@ def main(argv=None) -> None:
                 logger=_logger,
             )
         print("Done.")
+        status = skips.exit_status(_total_inputs)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
