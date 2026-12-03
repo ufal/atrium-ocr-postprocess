@@ -24,6 +24,10 @@ illustrations, graphics, strings, path), so it's a drop-in input for the same
 downstream stages (extract_JSON_2_TXT.py, classify_TEXT.py, aggregate_STAT.py)
 without any changes to those scripts.
 
+A page file that cannot be parsed fails the stage (D13): its document gets no rows at
+all, the other documents' rows are written, the paradata say `failed` and the exit
+status is 1.
+
 Usage:
     python json_stats_create.py <input_folder> [-o <output_csv>]
 """
@@ -31,12 +35,14 @@ Usage:
 import argparse
 import json
 import os
+import sys
 
 import pandas as pd
 
+import document_hook
 from atrium_paradata import ParadataLogger
 from extract_JSON_2_TXT import page_text_lines
-from page_split import doc_page_from_path, page_sort_key
+from page_split import doc_page_from_path, page_sort_key, without_failed_documents
 
 
 def _process_single_json(json_path, fname):
@@ -116,36 +122,37 @@ def main(argv=None):
     parser.add_argument("-o", "--output", default="json_stats.csv", help="Output CSV file path")
     args = parser.parse_args(argv)
 
-    if os.path.exists(args.output):
-        os.remove(args.output)
-
-    subdirs = [
-        os.path.join(args.input_folder, d)
-        for d in sorted(os.listdir(args.input_folder))
-        if os.path.isdir(os.path.join(args.input_folder, d))
-    ]
-
-    first = True
-
     _logger = ParadataLogger(
         program="ocr-postprocess",
         # Settings only (atrium-project#84 decision 1): the pages read and the CSV written are entries.
         config={"script": "json_stats_create"},
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["csv"],
         config_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup"),
     )
     _total_inputs = 0
     _read: list = []
+    _skips = document_hook.StageSkips(_logger)  # D13: a page file that fails fails the stage
 
     try:
+        if os.path.exists(args.output):
+            os.remove(args.output)
+        # Inside the try: a folder that cannot be listed fails the stage's paradata too (D13).
+        subdirs = [
+            os.path.join(args.input_folder, d)
+            for d in sorted(os.listdir(args.input_folder))
+            if os.path.isdir(os.path.join(args.input_folder, d))
+        ]
+        first = True
+
         for scan_dir in [*subdirs, args.input_folder]:
             stats, doc_inputs, doc_skips = process_json_files(scan_dir)
+            stats = without_failed_documents(stats, [sk_path for sk_path, _reason in doc_skips])
             _read.extend(rec["path"] for rec in stats)
             _total_inputs += doc_inputs
             _logger.log_success("csv", count=len(stats))
             for sk_path, reason in doc_skips:
-                _logger.log_skip(sk_path, reason)
+                _skips.skip(sk_path, reason)
 
             if stats:
                 df = pd.DataFrame(stats)
@@ -160,9 +167,14 @@ def main(argv=None):
         if os.path.exists(args.output):
             _logger.add_output_files(args.output)
         print("Done.")
+        status = _skips.exit_status(_total_inputs)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -99,7 +99,11 @@ With AMČR's seed instead of `--doc-id` (`--seed seed.json`: `doc_id`, `source.s
 record carries the identity of the original. The record holds `source` (the seed's identity, `origin`,
 `page_count`, `language`), a `pages[]` row for every page of the original (`content_status`, the canvas), `lines[]`
 from 1 per page in docproc's reading order (each with its `block`, `text_source` and `bbox_precision`) and
-`content.text`. Every line and page is then scored with the models of `score_record.py`, and the document passes
+`content.text`, whose passages follow the blocks: a block's lines on consecutive lines, a blank line between
+blocks and between pages. Every block needs an integer `readingOrder`, or the build fails (`invalid_docproc`). A
+table without a `cellGrid` gives its rows from its `content`, an HTML table or a pipe table, one line per row with
+its cells joined by a tab, as a grid does; markup that yields no row fails the build. Every line and page is then
+scored with the models of `score_record.py`, and the document passes
 run over the whole record, as in the batch pipeline.
 
 **A mixed document.** When digital-convert found pages that need the ATR, the whole document went through the ATR,
@@ -184,11 +188,16 @@ extractor and `classify_TEXT.py` take `--input-csv`. Without the flag the ALTO a
 `[EXTRACT].INPUT_CSV_TEXT` (`data_samples/text_stats.csv`), which the orchestrator passes to Steps 3 and 4, so a
 text-lines run does not overwrite the ALTO methods' `data_samples/test_alto_stats.csv`.
 * **text-lines extras:** without `--input-dir` it reads `[PIPELINE].INPUT_DIR_TEXT`
-(`data_samples/TEXT`); `--strict` / `--no-strict` reach `text_split.py` and
-`extract_TEXT_2_TXT.py` (a strict failure stops the pipeline); `--source-origin ocr:<engine>`
-reaches the split stage of every method.
-* **Output:** a merged `<YYMMDD-HHmmss>_pipeline-run.json` in the `paradata/`
-directory, alongside the individual per-stage logs.
+(`data_samples/TEXT`); `--source-origin ocr:<engine>` reaches the split stage of every method.
+* **Failures:** a stage in which a document, a page or a CSV failed exits 1, with `action_status: failed` in
+its paradata; so does a stage that stops on an exception (its paradata name it), and an extractor given a page
+list without a page. The pipeline stops at that stage, still merges the paradata of the stages that ran (the
+failed one included) and exits 1. Its run summary then says `failed` and names the reason (`error`), even when
+the stage that stopped wrote no paradata. An output an earlier run already wrote, and that is still current, is
+resumed: that is not a failure.
+* **Output:** a merged `<YYMMDD-HHmmss>-<8 hex>_ocr-postprocess_pipeline-run.json` in `--paradata-dir`
+(`[PIPELINE].PARADATA_DIR`, default `paradata/`), where every stage writes its own log too: the summary's own UTC `run_id` and the first 8 hex digits
+of its `run_uuid`, so two runs started in the same second do not overwrite each other's summary.
 
 > [!NOTE]
 > Every stage — Step 1 (`page_split.py` / `text_split.py`) included — writes its own paradata
@@ -220,8 +229,9 @@ Each page-specific file retains the header from its original source document.
 > [!NOTE]
 > `page_split.py` splits every ALTO version: the namespace is the root element's (v2, v3 — what
 > the ATRIUM ABBYY exports use — v4, BnF), and each page file keeps it. A `.xml` whose root is not a
-> namespaced `<alto>` (PAGE XML, TEI, namespace-less ALTO) is skipped with its root named; the
-> [text-lines method](#any-other-text-bearing-input) reads those. A re-split
+> namespaced `<alto>` (PAGE XML, TEI, namespace-less ALTO) gives no pages and fails, with its root
+> named; the [text-lines method](#any-other-text-bearing-input) reads those. A document that fails or
+> gives no pages fails the stage: the others are still split, and the exit status is 1. A re-split
 > replaces a document's page files: pages the input does not yield are removed, also when the
 > input fails. Tesseract numbers its ALTO pages from 0 (`PHYSICAL_IMG_NR="0"`), so its page
 > files are `<doc>-0.alto.xml`, `<doc>-1.alto.xml`, …
@@ -264,7 +274,7 @@ PAGE_JSON/
 ### Any other text-bearing input
 
 ```
-python3 text_split.py <input_dir> <output_dir> [--source-origin ocr:<engine>] [--strict | --no-strict]
+python3 text_split.py <input_dir> <output_dir> [--source-origin ocr:<engine>]
 ```
 
 The `<format>-2-txt` step for everything that is not ALTO or json-keys JSON: **PDF** (text
@@ -297,11 +307,14 @@ per-format matrix, the normalisation rules, the limits and the reason codes are 
     `ocr` / `digital`), a needs-OCR reason and report-only flags (`mojibake_cp1252`,
     `mirrored_text=N`, `rotated_text=N`).
 
-A file that cannot be read costs **that file only**: images (`image_needs_ocr`), legacy
+A file that cannot be read **fails the stage**: images (`image_needs_ocr`), legacy
 `.doc/.xls` (`legacy_office_unsupported`), encrypted, corrupt, empty or oversized files are
-listed with their reason and the run continues. A file read with a possible loss (recovered XML,
-a skipped bundle member, a stray CSV quote, a bad JSONL record) is `partial`: written, processed
-downstream, its reasons listed. `--strict` turns any failure or partial read into exit code 1.
+listed with their reason, get no pages and no record, the other files are still read, and the stage
+exits 1. So does a file whose reading left content out or recovered it (recovered XML, a skipped bundle
+member, a stray CSV quote, dropped characters, a bad JSONL record: `content_lost`). A file whose undecodable
+bytes became U+FFFD (`decode_replacement`) is `partial`: written and processed downstream, its reason
+listed, without failing the stage. What a reader leaves out by design (page headers and footers, e-mail
+attachments, the metadata files of a ZIP bundle) is recorded in the paradata `limits` (`sampled`).
 PDFs are read in an isolated child process with a timeout, ZIP containers and compressed files are
 checked against bomb caps before anything is unpacked, and XML with entity declarations is refused.
 A re-run never leaves stale pages of a document that now fails, and a page directory is only ever
@@ -376,6 +389,9 @@ The three builders write the same columns. `text_stats_create.py` takes the docu
 `<doc_id>/` folder, so ids containing `-` stay whole. It counts non-blank lines as `textlines`,
 words as `strings` and PDF image objects as `illustrations`.
 
+A page file that cannot be read (or, for text-lines, has no page number) fails the stage: its document gets
+no row at all, the other documents' rows are written, and the exit status is 1.
+
 The columns are listed in [the output reference](reference/outputs.md#step-2-page-statistics).
 
 The element counting is powered by the alto-tools statistics code (https://github.com/cneud/alto-tools),
@@ -394,7 +410,9 @@ No external binary is called and nothing is downloaded at run time.
 This script runs in parallel (using multiple CPU cores) to extract text from ALTO XMLs into `.txt` files.
 It reads the CSV from Step 2 — `--input-csv <stats.csv>`, else `[EXTRACT].INPUT_CSV` — and every
 extractor keeps document ids such as `0001` as text. A page whose `.txt` is older than its input page
-file is extracted again on the next run; one that is current is skipped (resume).
+file is extracted again on the next run; one that is current is skipped (resume). A page that fails fails
+the stage: its text from an earlier run is removed, its document gets no record, the other pages are still
+extracted, and the exit status is 1.
 
 * **Input 1:** `output.csv` (from Step 2)
 * **Input 2:** `../PAGE_ALTO/` (input directory with ALTO XML files split into pages from Step 1)
@@ -563,7 +581,7 @@ still opt in. The CLI flag takes precedence over the config value when both are 
 > and `text_stats_create.py` from Step 2.
 
 ```
-python3 extract_TEXT_2_TXT.py [--input-csv CSV] [--output-dir DIR] [--lines-dir DIR] [--strict | --no-strict]
+python3 extract_TEXT_2_TXT.py [--input-csv CSV] [--output-dir DIR] [--lines-dir DIR]
 ```
 
 Prepares each page's text for categorization. Lines are normalized (NFC; control, zero-width
@@ -581,8 +599,8 @@ stays **one line**.
 
 Page files in any encoding are accepted, so a hand-made directory of page TXT files works
 with `--skip-split`. With `[DOCUMENT].JSON_DIR` set, `pages[]` and `content` are accreted like the other
-methods. A page, a line table or a document record that fails costs that page or document only; `--strict`
-(or `[TEXT_INGEST].STRICT`) turns such a failure into exit code 1.
+methods. A page, a line table or a document record that fails fails the stage (exit code 1): that document
+gets no line table and no record, and the others are still written.
 
 ## Step 4.1: classify lines
 
@@ -590,8 +608,9 @@ This script reads the extracted text files, batches lines together, and runs the
 Qwen2.5-0.5B models. It uses a CPU/GPU split architecture:
 
 * A single dedicated GPU worker holds the only Qwen2.5-0.5B instance and processes perplexity
-  batches to prevent VRAM OOM errors. A batch that does run out of memory is **split in halves and retried**; only a
-  line that fails even on its own is scored 99999.
+  batches to prevent VRAM OOM errors. A batch that does run out of memory is **split in halves and retried**. A
+  line that fails even on its own, or that is longer than the model's token window (it would be scored on its
+  start only), fails its document, as the service refuses it.
 * Multiple CPU workers (up to `WORKERS_MAX`, default 32) read files, run the pre-filter, FastText and the
   structural signals, and submit text batches to the GPU worker via a shared queue. CPU workers poll the
   result dictionary while the GPU processes, running **language identification** concurrently.
@@ -608,9 +627,10 @@ python3 classify_TEXT.py [--input-csv <stats.csv>]
 * **Input 1:** `../PAGE_TXT/` from Step 3
 * **Input 2:** `output.csv` from Step 2 (`--input-csv`, else `[CLASSIFY].INPUT_CSV`)
 * **Output:** `DOC_LINE_CATEG/` (`[CLASSIFY] OUTPUT_LINES_LOG`) containing per-document **CSVs** (e.g., [DOC_LINE_CATEG](../data_samples/DOC_LINE_CATEG))
-* **Exit status:** non-zero when the stage did not complete: every document failed, or the GPU worker was lost, or the
-  scoring constants are invalid. Some documents failing while the rest are classified exits 0 (see the paradata's
-  `skipped_files_detail`).
+* **Exit status:** non-zero when the stage did not complete: a document failed (a listed page without its text, a
+  line the model could not score whole, an error), the GPU worker was lost, or the scoring constants are invalid. The
+  documents that were classified are kept, the failed ones are in the paradata's `skipped_files_detail`, and the
+  paradata say `failed`. A document whose output is current is resumed, not failed.
 
 > [!TIP]
 > This script is resume-capable. If interrupted, run it again: documents whose output CSV is at least as new as all
@@ -648,6 +668,8 @@ python3 aggregate_STAT.py
 * **Input:** `DOC_LINE_CATEG/` (directory with CSV files from the previous step)
 * **Output 1:** `samples_page_stats.csv` (configurable via `OUTPUT_STATS`) — global page-level summary across all documents
 * **Output 2:** `DOC_LINE_STATS/` (configurable via `OUTPUT_DOC_DIR`) — per-document **CSVs** with the same schema
+* **Exit status:** 1 when a CSV cannot be read whole (a malformed row included) or holds no rows, named in the
+  paradata (its document gets no page stats and no record), and when there is no CSV to aggregate
 
 The page-level schema is in [the output reference](reference/outputs.md#step-42-page-statistics).
 
@@ -680,17 +702,20 @@ re-recognition campaign. No stage of this tool re-reads a page.
 
 ## A file that cannot be read
 
-What happens to a file, a page or a line that cannot be read or scored depends on the path. Building a record fails
-as a whole, so nothing partial reaches AMČR; the research paths go on.
+A file, a page or a line that cannot be read or scored writes nothing partial on any path. Building a record fails as
+a whole. A batch stage processes its other inputs, then fails (exit status 1, `action_status: failed` in its
+paradata), and the pipeline stops there; an output an earlier run wrote, and that is still current, is resumed, not
+failed. A stage that stops on an exception says `failed` too, and so does an extractor given a page list without a
+page, or with a row that lacks its file, page or path.
 
-| Path                                    | What it does                                                                                                                                                                                                                                                                                                                              |
-|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `build_record.py`, `POST /build_record` | fails the build and writes nothing: exit status 1 with `action_status: failed` in the paradata, or 422 ([Build the record](#build-the-record-from-docproc-build_recordpy))                                                                                                                                                                |
-| `score_record.py`, `POST /score_record` | a record that cannot be scored is exit status 1, and the others are still scored; the service answers 413 or 422                                                                                                                                                                                                                          |
-| the batch stages                        | a file that cannot be read is listed with its reason and the run goes on; a file read with a possible loss is `partial`, processed downstream with its reasons listed; `--strict` makes either exit status 1 (text-lines only)                                                                                                            |
-| Step 4.1, classification                | a document that fails is listed in the paradata (`skipped_files_detail`) and the stage exits 0 while others were classified; a line that cannot be scored even on its own gets the perplexity 99999 and the run goes on                                                                                                                   |
-| Step 3, LayoutReader                    | a page that runs out of GPU memory at the smallest window keeps the ALTO's own order                                                                                                                                                                                                                                                      |
-| `POST /process`                         | a file that cannot be read is 422, one over a cap 413; a page out of LayoutReader's memory, a ZIP member over its size cap and capped spreadsheet repeats fail the call (422 `limit_exceeded`); other reads with a possible loss (recovered XML, a skipped bundle member, a bad record of a JSON Lines file) answer 200 without saying so |
+| Path                                    | What it does                                                                                                                                                                                                                                                                                                                                                                                            |
+|-----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `build_record.py`, `POST /build_record` | fails the build and writes nothing: exit status 1 with `action_status: failed` in the paradata, or 422 ([Build the record](#build-the-record-from-docproc-build_recordpy))                                                                                                                                                                                                                              |
+| `score_record.py`, `POST /score_record` | a record that cannot be scored is exit status 1, with `action_status: failed` in the paradata, and the others are still scored; the service answers 413 or 422                                                                                                                                                                                                                                          |
+| the batch stages                        | a file, a page or a CSV that cannot be read fails the stage: it gets no output and no record, the others are processed, and the exit status is 1; so does a read that left content out or recovered it (`content_lost`); a read whose undecodable bytes became U+FFFD is `partial` and does not fail                                                                                                    |
+| Step 4.1, classification                | a document that fails (a listed page without its text, a line the model cannot score whole, an error) is listed in the paradata (`skipped_files_detail`), and the stage exits non-zero once the others are classified                                                                                                                                                                                   |
+| Step 3, LayoutReader                    | a page whose ALTO cannot be read, or that runs out of GPU memory at the smallest window, fails, and with it the stage                                                                                                                                                                                                                                                                                   |
+| `POST /process`                         | a file that cannot be read is 422, one over a cap 413; a page out of LayoutReader's memory, a ZIP member over its size cap and capped spreadsheet repeats fail the call (422 `limit_exceeded`); a read that left content out or recovered it is 422 `content_lost`; a read whose undecodable bytes became U+FFFD answers 200, and what a reader leaves out by design is in `limits_applied` (`sampled`) |
 
 The reason codes and the caps are in [docs/text_inputs.md](text_inputs.md) and in the runbook's
 [limits](../service/README.md#limits).
@@ -724,37 +749,38 @@ page scores, and it covers ALTO without coordinates, a LayoutReader out of memor
 perplexity model. [tests/test_build_record.py](../tests/test_build_record.py) builds the same records with
 `build_record.py` and `POST /build_record` and compares them and their paradata.
 
-| What                                                        | Command line                                                                                                                                    | Service                                                                                                       | Why they differ                                                                                                                                                                    |
-|-------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| How much per run                                            | folders of documents                                                                                                                            | one page or document per request                                                                              | the service is stateless                                                                                                                                                           |
-| ALTO XML of several pages                                   | split into pages (`page_split.py`)                                                                                                              | classified as one flattened page; with a record sent or `include_record`, refused: 422 `unattributable_pages` | the service cannot say which page a line came from, and writes nothing it cannot attribute                                                                                         |
-| ALTO reading order                                          | `--method layoutreader` (default), `alto-tools` or `glm`                                                                                        | `reading_order=layoutreader` (default) or `alto`; `alto` gives the lines of `alto-tools`                      | GLM needs about 48 GB of GPU memory                                                                                                                                                |
-| Plain text                                                  | a form feed starts a page (`text_split.py`)                                                                                                     | the same pages                                                                                                |                                                                                                                                                                                    |
-| OCR JSON of several pages                                   | pages by `page_split.py`                                                                                                                        | the same pages                                                                                                |                                                                                                                                                                                    |
-| Other text-bearing files                                    | `--method text-lines`                                                                                                                           | `task_type=document`                                                                                          |                                                                                                                                                                                    |
-| A read that left content out                                | the document fails (`content_lost`): records, rows, members or pages skipped, repeated cells capped; text that may only be altered is `partial` | 422 `content_lost`; the altered text passes, as on the command line                                           | the same rule (`document_hook.CONTENT_LOSS_NOTES`)                                                                                                                                 |
-| The kind of a file                                          | the method, for the whole run                                                                                                                   | `task_type`; `auto` routes `.txt` and `.json` by name and every other file by its bytes                       |                                                                                                                                                                                    |
-| Blank lines                                                 | an `Empty` row, numbered with the rest (below)                                                                                                  | the same                                                                                                      |                                                                                                                                                                                    |
-| The document passes                                         | applied by the batch stages, `build_record.py` and `score_record.py` (identical-text vote, surrounded Trash, page context, inverted-scan sweep) | applied by `/build_record` and `/score_record`; not by `/process`, which answers each line on its own         | they need the whole document                                                                                                                                                       |
-| Line fields                                                 | the CSV columns of [Step 4.1](reference/outputs.md#step-41-per-line-categories)                                                                 | the JSON fields of `AltoLine`: fewer, some renamed ([mapping](reference/outputs.md#the-services-line-fields)) | the JSON keeps what a client reads                                                                                                                                                 |
-| A page's `quality_score`                                    | the mean of its `Clear` and `Noisy` lines (`aggregate_STAT.py`)                                                                                 | the same; 4 decimals on both                                                                                  |                                                                                                                                                                                    |
-| ALTO without size or coordinates                            | kept: a missing value counts as 0                                                                                                               | the same                                                                                                      |                                                                                                                                                                                    |
-| LayoutReader out of memory                                  | at the smallest window, the page fails: no text is written for it                                                                               | the call fails: 422 `limit_exceeded`                                                                          | the same (D13); the ALTO's own order is `alto-tools` / `reading_order=alto`, asked for                                                                                             |
-| LayoutReader not installed                                  | the `layoutreader` method stops at its start                                                                                                    | `reading_order=layoutreader` is refused: 501 `dependency_missing`                                             | the same: never the ALTO order under LayoutReader's name                                                                                                                           |
-| LayoutReader windows                                        | `[EXTRACT] LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` (350, 50)                                                                                        | the `LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` environment settings (350, 50)                                       | set per deployment                                                                                                                                                                 |
-| The perplexity model                                        | `[CLASSIFY] MODEL_NAME`                                                                                                                         | `GPT2_MODEL_NAME`, else `[CLASSIFY] MODEL_NAME`                                                               |                                                                                                                                                                                    |
-| Perplexity batch                                            | `[CLASSIFY] BATCH_SIZE` (128 lines)                                                                                                             | `PPL_BATCH_LINES` (32 lines)                                                                                  | a dedicated GPU against one shared with page-classification                                                                                                                        |
-| Page-relative perplexity blend                              | `[CLASSIFY] PAGE_PPL_BLEND_ENABLE` (off)                                                                                                        | not applied                                                                                                   | it needs the whole page's lines; off by default                                                                                                                                    |
-| Where the input came from                                   | `--source-origin`, else `DOCUMENT_SOURCE_ORIGIN`, else `[DOCUMENT] SOURCE_ORIGIN`                                                               | `[DOCUMENT] SOURCE_ORIGIN` only                                                                               | a batch names its collection's origin                                                                                                                                              |
-| One page per document                                       | `extract_JSON_2_TXT.py --force-single-page`                                                                                                     | none                                                                                                          | a batch option for legacy collections                                                                                                                                              |
-| The page of an upload                                       | the file's own page number                                                                                                                      | `page`, the record's key for a one-page upload                                                                |                                                                                                                                                                                    |
-| A JSON or text upload, no `page`, a record of several pages | —                                                                                                                                               | refused: 422 `unattributable_pages`                                                                           | the upload says nothing about its page                                                                                                                                             |
-| A compressed ALTO (`.alto.xml.gz`)                          | read by the shared reader as a document (`--method text-lines`): no reading-order model                                                         | the same (`task_type=document`)                                                                               | the same: the ALTO stages take `*.xml`                                                                                                                                             |
-| Page statistics, reports                                    | CSV files                                                                                                                                       | not returned                                                                                                  | batch outputs                                                                                                                                                                      |
-| The record                                                  | `[DOCUMENT] JSON_DIR`, with a baseline there or without                                                                                         | `document_json` in and out; `include_record=true` returns a new one when none is sent                         |                                                                                                                                                                                    |
-| Building the record from docproc                            | `build_record.py`                                                                                                                               | `POST /build_record`                                                                                          |                                                                                                                                                                                    |
-| Scoring a record                                            | `score_record.py`                                                                                                                               | `POST /score_record`                                                                                          | the service applies `MAX_PAGES` and `MAX_LINES_PER_PAGE`                                                                                                                           |
-| Paradata                                                    | a file in `paradata/`                                                                                                                           | the response's `paradata`, a `CreateAction`                                                                   | the same `parameters` (`reading_order`, `pages`, `scored`) and `config` but the entry point's `command`/`endpoint`; checked for the record builder by `tests/test_build_record.py` |
+| What                                                        | Command line                                                                                                                                                                                                                     | Service                                                                                                       | Why they differ                                                                                                                                                                    |
+|-------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| How much per run                                            | folders of documents                                                                                                                                                                                                             | one page or document per request                                                                              | the service is stateless                                                                                                                                                           |
+| ALTO XML of several pages                                   | split into pages (`page_split.py`)                                                                                                                                                                                               | classified as one flattened page; with a record sent or `include_record`, refused: 422 `unattributable_pages` | the service cannot say which page a line came from, and writes nothing it cannot attribute                                                                                         |
+| ALTO reading order                                          | `--method layoutreader` (default), `alto-tools` or `glm`                                                                                                                                                                         | `reading_order=layoutreader` (default) or `alto`; `alto` gives the lines of `alto-tools`                      | GLM needs about 48 GB of GPU memory                                                                                                                                                |
+| Plain text                                                  | a form feed starts a page (`text_split.py`)                                                                                                                                                                                      | the same pages                                                                                                |                                                                                                                                                                                    |
+| OCR JSON of several pages                                   | pages by `page_split.py`                                                                                                                                                                                                         | the same pages                                                                                                |                                                                                                                                                                                    |
+| Other text-bearing files                                    | `--method text-lines`                                                                                                                                                                                                            | `task_type=document`                                                                                          |                                                                                                                                                                                    |
+| A read that left content out                                | the document fails (`content_lost`): records, rows, members or pages skipped, repeated cells capped, XML recovered, a CSV re-read without its quoting, characters dropped; a text with U+FFFD for undecodable bytes is `partial` | 422 `content_lost`; the U+FFFD text passes, as on the command line                                            | the same rule (`document_hook.CONTENT_LOSS_NOTES`)                                                                                                                                 |
+| A part not read by design                                   | page headers and footers, e-mail attachments, a ZIP bundle's metadata files: in the paradata `limits` (`sampled`)                                                                                                                | the same, in `limits_applied` and the paradata                                                                | the same rule (`document_hook.NOT_READ_NOTES`)                                                                                                                                     |
+| The kind of a file                                          | the method, for the whole run                                                                                                                                                                                                    | `task_type`; `auto` routes `.txt` and `.json` by name and every other file by its bytes                       |                                                                                                                                                                                    |
+| Blank lines                                                 | an `Empty` row, numbered with the rest (below)                                                                                                                                                                                   | the same                                                                                                      |                                                                                                                                                                                    |
+| The document passes                                         | applied by the batch stages, `build_record.py` and `score_record.py` (identical-text vote, surrounded Trash, page context, inverted-scan sweep)                                                                                  | applied by `/build_record` and `/score_record`; not by `/process`, which answers each line on its own         | they need the whole document                                                                                                                                                       |
+| Line fields                                                 | the CSV columns of [Step 4.1](reference/outputs.md#step-41-per-line-categories)                                                                                                                                                  | the JSON fields of `AltoLine`: fewer, some renamed ([mapping](reference/outputs.md#the-services-line-fields)) | the JSON keeps what a client reads                                                                                                                                                 |
+| A page's `quality_score`                                    | the mean of its `Clear` and `Noisy` lines (`aggregate_STAT.py`)                                                                                                                                                                  | the same; 4 decimals on both                                                                                  |                                                                                                                                                                                    |
+| ALTO without size or coordinates                            | kept: a missing value counts as 0                                                                                                                                                                                                | the same                                                                                                      |                                                                                                                                                                                    |
+| LayoutReader out of memory                                  | at the smallest window, the page fails: no text is written for it                                                                                                                                                                | the call fails: 422 `limit_exceeded`                                                                          | the same (D13); the ALTO's own order is `alto-tools` / `reading_order=alto`, asked for                                                                                             |
+| LayoutReader not installed                                  | the `layoutreader` method stops at its start                                                                                                                                                                                     | `reading_order=layoutreader` is refused: 501 `dependency_missing`                                             | the same: never the ALTO order under LayoutReader's name                                                                                                                           |
+| LayoutReader windows                                        | `[EXTRACT] LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` (350, 50)                                                                                                                                                                         | the `LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` environment settings (350, 50)                                       | set per deployment                                                                                                                                                                 |
+| The perplexity model                                        | `[CLASSIFY] MODEL_NAME`                                                                                                                                                                                                          | `GPT2_MODEL_NAME`, else `[CLASSIFY] MODEL_NAME`                                                               |                                                                                                                                                                                    |
+| Perplexity batch                                            | `[CLASSIFY] BATCH_SIZE` (128 lines)                                                                                                                                                                                              | `PPL_BATCH_LINES` (32 lines)                                                                                  | a dedicated GPU against one shared with page-classification                                                                                                                        |
+| Page-relative perplexity blend                              | `[CLASSIFY] PAGE_PPL_BLEND_ENABLE` (off)                                                                                                                                                                                         | not applied                                                                                                   | it needs the whole page's lines; off by default                                                                                                                                    |
+| Where the input came from                                   | `--source-origin`, else `DOCUMENT_SOURCE_ORIGIN`, else `[DOCUMENT] SOURCE_ORIGIN`                                                                                                                                                | `[DOCUMENT] SOURCE_ORIGIN` only                                                                               | a batch names its collection's origin                                                                                                                                              |
+| One page per document                                       | `extract_JSON_2_TXT.py --force-single-page`                                                                                                                                                                                      | none                                                                                                          | a batch option for legacy collections                                                                                                                                              |
+| The page of an upload                                       | the file's own page number                                                                                                                                                                                                       | `page`, the record's key for a one-page upload                                                                |                                                                                                                                                                                    |
+| A JSON or text upload, no `page`, a record of several pages | —                                                                                                                                                                                                                                | refused: 422 `unattributable_pages`                                                                           | the upload says nothing about its page                                                                                                                                             |
+| A compressed ALTO (`.alto.xml.gz`)                          | read by the shared reader as a document (`--method text-lines`): no reading-order model                                                                                                                                          | the same (`task_type=document`)                                                                               | the same: the ALTO stages take `*.xml`                                                                                                                                             |
+| Page statistics, reports                                    | CSV files                                                                                                                                                                                                                        | not returned                                                                                                  | batch outputs                                                                                                                                                                      |
+| The record                                                  | `[DOCUMENT] JSON_DIR`, with a baseline there or without                                                                                                                                                                          | `document_json` in and out; `include_record=true` returns a new one when none is sent                         |                                                                                                                                                                                    |
+| Building the record from docproc                            | `build_record.py`                                                                                                                                                                                                                | `POST /build_record`                                                                                          |                                                                                                                                                                                    |
+| Scoring a record                                            | `score_record.py`                                                                                                                                                                                                                | `POST /score_record`                                                                                          | the service applies `MAX_PAGES` and `MAX_LINES_PER_PAGE`                                                                                                                           |
+| Paradata                                                    | a file in `paradata/`                                                                                                                                                                                                            | the response's `paradata`, a `CreateAction`                                                                   | the same `parameters` (`reading_order`, `pages`, `scored`) and `config` but the entry point's `command`/`endpoint`; checked for the record builder by `tests/test_build_record.py` |
 
 **A blank line** is not an element of the ALTO: the extraction writes one where the page's layout breaks. The
 `layoutreader` method writes one where the next line in reading order starts more than 1.5 line heights below the
@@ -767,12 +793,20 @@ characters or zero-width spaces), such as an empty paragraph of a DOCX; both sid
 
 Parked during the AMČR pilot: not part of the pipeline or the service.
 
-An offline research tool. It has no service counterpart. It changes no category, record, rule or default: its answers go to files of
-their own. It reads the per-line CSVs of [Step 4.1](#step-41-classify-lines) and scores every line again with the
-pipeline's scorer (`classify_TEXT.score_line`), skipping the pre-filter's `Empty` and `Non-text` lines.
+An offline research tool. It has no service counterpart. It changes no category, record, rule or default: its answers
+go to files of their own. It reads either the per-line CSVs of [Step 4.1](#step-41-classify-lines) (`--input`) or
+records 2.0 (`--records`), and scores every line again with the pipeline's scorer (`classify_TEXT.score_line`).
 
-Without `--decide` it calls no model. It tags the lines the rules are least sure of (the figures are those of the
-shipped `setup/config.txt`):
+* **A CSV** keeps the scorer's model-derived inputs (FastText's label and score, the perplexity), so its rows are
+  re-scored from them, as the offline re-scorer does.
+* **A record** keeps only `categ`, `quality_score` and `lang`, so its lines are scored the way the record builder
+  scored them: the pre-filter, FastText and the perplexity model of the service (loaded once, so `--records` runs
+  with `--workers 1`), the scorer, and the record's document passes, run again for the flags that say which pass
+  changed a line. Every line with text is scored, whatever its text source; a block scored as one unit
+  (`unit: "block"`) is not a line and is never asked.
+
+Lines the pre-filter settles (`Empty`, `Non-text`) are skipped. Without `--decide` it calls no model. It tags the lines
+the rules are least sure of (the figures are those of the shipped `setup/config.txt`):
 
 | Tag | The line                                                                                                                                                                              |
 |-----|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -782,24 +816,27 @@ shipped `setup/config.txt`):
 | S4  | is neither Czech nor Slovak to FastText, at an `orig_lang_score` of at least `--foreign-min`, and is stored `Noisy`                                                                   |
 | S5  | was changed by a document pass (`pp_dedup`, `pp_surrounded_trash`, `pp_inverted_run`, `pp_page_context`)                                                                              |
 
-"Stored" is the category in the CSV; "its own verdict" is the new score's, before any document pass.
+"Stored" is the category in the CSV or the record; "its own verdict" is the new score's, before any document pass. A
+line whose category after the passes differs from the stored one is counted as drift: the input was written by other
+code, constants or model numbers than the run's.
 
 ```bash
 python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp/select
+python3 tools/decide_lines.py --records data_samples/RECORD --out-dir /tmp/select-records
 python3 tools/decide_lines.py --input <DOC_LINE_CATEG dir> --gold tools/gold/sidecars/issue30_gold_2067.csv \
     --out-dir <dir> --workers 8
 ```
 
-It writes two files to `--out-dir`. `DOC_LINE_DECIDE_SELECT.csv` has one row per tagged line: its key, tags, stored
-and new category, the cascade's reason, the scores, the language, the late gates that fired, the document-pass flags
-and the text. `decide_lines_counts.json` has the lines of each tag, the overlaps, and the drift: lines whose new
-category differs from the stored one with no document pass to explain it, a sign that the CSV was written by other
-code or constants. With `--gold`, only the gold documents and lines are read, and each tag's stored categories are
-compared with `gold_categ`.
+It writes to `--out-dir`. `DOC_LINE_DECIDE_SELECT.csv` has one row per tagged line: its key, tags, stored and new
+category, the cascade's reason, the scores, the language, the late gates that fired, the document-pass flags and the
+text. `decide_lines_counts.json` has the lines of each tag, the overlaps, the drift and the block units, and names the
+constants file and the gold sidecar by file name and SHA-512. With `--gold`, only the gold documents and lines are read
+(keyed `file`, `page_num`, `line_num`, which a record of the batch path keeps as its `page` and `line`), and each tag's
+stored categories are compared with `gold_categ`. The run's paradata go to `paradata/`.
 
 **`--decide`** asks a decision model at `POST /v1/systemone` on `--url`, through
 [decision_client.py](../decision_client.py) (vendored from page-classification). The model gets the text only: the
-line, its `original_text` when that differs, up to two non-empty lines before and after it on the same page, and
+line, its uncorrected text when that differs, up to two non-empty lines before and after it on the same page, and
 FastText's raw label. No rule signal is sent. Every line asked (all scored lines, or those `--gold`, `--tags-only`
 and `--sample-rate` leave) gets the questions of [decisions/line_quality.v2.json](../decisions/line_quality.v2.json):
 
@@ -816,7 +853,9 @@ atrium-page-classification; the two symptom factors name a pattern in the text a
 A line tagged S1–S5 is also asked, in the same request, the category choice of
 [decisions/line_category.v1.json](../decisions/line_category.v1.json): `Clear`, `Noisy`, `Trash` or `Non-text`, with
 their definitions from `atrium_vocab.py`. Both files are written from the code by
-`python3 tools/decide_lines.py --write-question-sets`.
+`python3 tools/decide_lines.py --write-question-sets`, in the layout of
+[decisions/question_set.schema.json](../decisions/question_set.schema.json), each with the SHA-512 digest of the
+request it sends.
 
 ```bash
 export DECISION_MODEL_URL=<server>
@@ -826,42 +865,60 @@ python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp
 
 | Option                          | Default                                     | What it does                                                                                                                                   |
 |---------------------------------|---------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--input`, `--out-dir`          | required                                    | a `DOC_LINE_CATEG` folder or one CSV (`--recursive` takes subfolders too); where the outputs go                                                |
+| `--input`, `--records`          | one of them                                 | a `DOC_LINE_CATEG` folder or one CSV, or a folder of records 2.0 (`*.json`) or one record (`--recursive` takes subfolders too)                 |
+| `--out-dir`                     | required                                    | where the outputs go                                                                                                                           |
 | `--config`                      | `LANGID_CONFIG`, else `setup/config.txt`    | the constants and languages of the new score, the file the batch stages and the service read                                                   |
 | `--gold`                        | none                                        | a gold sidecar (`file,page_num,line_num,gold_categ`): only its lines                                                                           |
 | `--margin`, `--foreign-min`     | 0.05, 0.85                                  | S3 and S4                                                                                                                                      |
-| `--workers`                     | 1                                           | documents scored in parallel, without `--decide` only                                                                                          |
+| `--workers`                     | 1                                           | CSVs scored in parallel, without `--decide` only; `--records` runs with 1                                                                      |
 | `--limit-docs`                  | every document                              | the first N documents                                                                                                                          |
 | `--tags-only`                   | off                                         | `--decide`: only the S1–S5 lines                                                                                                               |
-| `--sample-rate`, `--seed`       | every line, 420                             | `--decide`: a share in (0, 1] of the lines otherwise asked, chosen by a hash of the seed and the line's key: the same seed asks the same lines |
-| `--accept-at`, `--review-below` | none                                        | `--decide`: the category's `lane`, by its confidence (below)                                                                                   |
-| `--resume`                      | off                                         | `--decide`: continue `DOC_LINE_DECIDE.csv`, skipping the lines it has; without it, an existing file stops the run                              |
+| `--sample-rate`, `--seed`       | every line, 420                             | `--decide`: a share in (0, 1] of the lines otherwise asked, by a hash of the seed and the line's key (a `sampled` note in `limits`)            |
+| `--accept-at`, `--review-below` | none                                        | `--decide`: the table's category `lane`, by its confidence (below)                                                                             |
+| `--resume`                      | off                                         | `--decide`: continue `--out-dir`, asking only the documents that have no answers yet; without it, an earlier run there stops the run           |
 | `--url`, `--model`              | `DECISION_MODEL_URL`, `DECISION_MODEL_NAME` | `--decide`: the server and the model; both are needed                                                                                          |
 | `--model-revision`              | empty                                       | the served build or Hugging Face revision, for the paradata                                                                                    |
-| `--served-on`                   | `local` for a loopback URL, else `other`    | `cluster-job`, `ufal-endpoint`, `local` or `other`: where the lines went, recorded instead of the URL                                          |
+| `--served-on`                   | `local` for a loopback URL, else `other`    | `cluster-job`, `ufal-endpoint`, `local` or `other`: where the lines went, in the summary instead of the URL                                    |
 | `--timeout`, `--retries`        | `DECISION_TIMEOUT_S`, else 60; 2            | seconds per request; repeats of a request the server answered with 429 or 5xx, or could not be reached                                         |
 | `--no-proxy`                    | off                                         | ignore the proxy environment variables                                                                                                         |
 
-**The lane.** With `--accept-at` and `--review-below`, the category's confidence puts each asked line in a lane:
-`accept` at or above `--accept-at`, `review` below `--review-below`, `escalate` in between. Give both or neither,
-each in [0, 1], and `--review-below` no higher than `--accept-at`. Otherwise the run stops before the first request
-(exit status 2). Set them on development data, for one model revision and one wording of the questions.
+**The lane.** With `--accept-at` and `--review-below`, the category's confidence puts each asked line of the table in
+a lane: `accept` at or above `--accept-at`, `review` below `--review-below`, `escalate` in between. Give both or
+neither, each in [0, 1], and `--review-below` no higher than `--accept-at`. Otherwise the run stops before the first
+request (exit status 2). Set them on development data, for one model revision and one wording of the questions. They
+are recorded in the paradata, and the answers do not depend on them.
 
 The outputs of `--decide`, in `--out-dir`:
 
-* `DOC_LINE_DECIDE.csv`: one row per line asked. It holds the key, the tags, the stored, new and gold categories, the
-  rules' raw score, the rules' view of each factor (`R_*`), the model's probability of each (`P_*`), the expected
-  score `E_quality` and `quality` (`E_quality` / 4), `damage_index` (the mean probability of the ten factors), the
-  category with its probabilities, `confidence` and `lane`, the request's `status`, `error`, latency, input tokens,
-  attempts and schema digest, and the text. A server that fails is a row with its `status` (`error`, `timeout`,
-  `rejected`, `invalid`), not a stopped run.
-* `DOC_LINE_DECIDE.summary.json`: the statuses and latencies; each factor's agreement with the rules' view (not with
-  gold); the score against `gold_categ` beside the rules' raw score (Spearman, AUC); and per tag, how often the
-  category agrees with the stored one, with the gold lines it fixed and broke (McNemar's exact test).
-* `paradata/<YYMMDD-HHmmss>_ocr-postprocess.json`: the run, with the model, its revision, `served_on`, the schema
-  digests and the options, and the `decision_model` component
-  ([the components a run lists](reference/paradata.md#the-components-a-run-lists)). The URL is not recorded.
+* `line_quality.v2.line.answers.jsonl` and `line_category.v1.line.answers.jsonl`: one line per document, in the
+  format of [decisions/answers.schema.json](../decisions/answers.schema.json). A line names the document by its
+  `doc_id` (and the original's file name and SHA-512 when the record carries them) and each answered line by the
+  record's key,
+  `page` and `line`, with its S1–S5 tags (`selected_by`) and the model's probabilities: for each yes/no question the
+  probability of yes, for the score each level's and the expected one, for the category each option's and the most
+  probable one. It holds nothing about the run: no model, server, status, latency or path.
+* `DOC_LINE_DECIDE.csv`: the evaluation view, one row per line asked. It holds the key, the tags, the stored, new and
+  gold categories, the rules' raw score, the rules' view of each factor (`R_*`), the model's probability of each
+  (`P_*`), the expected score `E_quality` and `quality` (`E_quality` / 4), `damage_index` (the mean probability of the
+  ten factors), the category with its probabilities, `confidence` and `lane`, and the text.
+* `DOC_LINE_DECIDE.summary.json`: each factor's agreement with the rules' view (not with gold); the score against
+  `gold_categ` beside the rules' raw score (Spearman, AUC); per tag, how often the category agrees with the stored
+  one, with the gold lines it fixed and broke (McNemar's exact test); and this run's requests: where they were
+  served (`--served-on`), their statuses, the latency, the input tokens, and the documents answered, resumed and
+  failed.
+* `paradata/<YYMMDD-HHmmss>_ocr-postprocess.json`: the run, as
+  [atrium-project#84](https://github.com/ufal/atrium-project/issues/84) decisions 1, 2 and 4 set it. `config` holds
+  only what shaped the answers: the model and its revision, and on `--records` the perplexity model that scored the
+  lines (`model_name`, as `classify_TEXT.py` records it); `parameters` the two sets, the margins, the sampling, the
+  lanes and the selection rule with its statement, so a line without an answer reads as not selected, not as a gap;
+  `limits` the `--sample-rate` draw (`sampled`); `inputs` and `outputs` name every file read and written (the
+  question sets, the constants file, the CSVs or records, the gold sidecar; the answers, the table and the summary)
+  by file name and SHA-512. It lists the `decision_model` component, and on `--records` FastText and the perplexity
+  model ([the components a run lists](reference/paradata.md#the-components-a-run-lists)). The URL is recorded
+  nowhere.
 
-Exit status: 0 when the run completed, 2 for a wrong option or an input without CSVs, 1 when `DOC_LINE_DECIDE.csv`
-exists and `--resume` was not given. The three sample documents are public; which archive text may go to which
-server is not settled ([atrium-project#83](https://github.com/ufal/atrium-project/issues/83)).
+A document whose requests do not all succeed, or a record that is not 2.0, gets no answers and no table rows. It is
+listed among the paradata's skipped files, the run goes on, and it exits 1 at the end; `--resume` asks only the
+documents still missing. Exit status 2 is a wrong option or an input without CSVs or records. The three sample
+documents are public; which archive text may go to which server is not settled
+([atrium-project#83](https://github.com/ufal/atrium-project/issues/83)).

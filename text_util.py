@@ -1474,6 +1474,28 @@ def _is_oom_error(exc: BaseException) -> bool:
     return type(exc).__name__ == "OutOfMemoryError" or (isinstance(exc, RuntimeError) and "memory" in str(exc).lower())
 
 
+def perplexity_window(model) -> int:
+    """Tokens of one line the perplexity model reads: ``_perplexity_forward`` truncates a longer
+    line to its first this many (``truncation=True``)."""
+    return getattr(model.config, "max_position_embeddings", getattr(model.config, "n_positions", 1024))
+
+
+def lines_over_window(texts: list[str], tokenizer, window: int | None) -> int:
+    """How many of *texts* are longer than *window* tokens, so would be scored on their start only.
+
+    The count the service notes as ``ppl_max_tokens`` ``trimmed`` (service/text_inference.py
+    ``_note_perplexity``), counted the same way: a token is at least one byte, so only a line longer
+    than the window in bytes is tokenised again, and a tokenizer that cannot say counts nothing.
+    """
+    if not window or tokenizer is None:
+        return 0
+    long_lines = [text for text in texts if len(text.encode("utf-8")) > window]
+    try:
+        return sum(1 for text in long_lines if len(tokenizer(text)["input_ids"]) > window)
+    except Exception:
+        return 0
+
+
 def _perplexity_forward(texts: list[str], model, tokenizer, device) -> list[float]:
     """One padded forward pass over *texts*; raises on any failure.
 
@@ -1485,7 +1507,7 @@ def _perplexity_forward(texts: list[str], model, tokenizer, device) -> list[floa
     import torch
     from torch import nn
 
-    max_length = getattr(model.config, "max_position_embeddings", getattr(model.config, "n_positions", 1024))
+    max_length = perplexity_window(model)
     encodings = tokenizer(texts, return_tensors="pt", padding=True, truncation=True, max_length=max_length)
     input_ids = encodings.input_ids.to(device)
     attention_mask = encodings.attention_mask.to(device)
@@ -1524,9 +1546,10 @@ def calculate_perplexity_batch(texts: list[str], model, tokenizer, device) -> li
 
     A batch that runs out of memory is split in halves and each half retried, down to one
     line: a smaller batch costs time, never quality. Only a line that fails on its own
-    (or any error that is not an out-of-memory one) scores ``PPL_FAILED`` (99999), which the
-    callers report as a ``ppl_batch_lines`` ``skipped`` note. Before this, one out-of-memory
-    batch scored all of its lines 99999 (atrium-digital-convert#5: 1,280 lines in 6 documents).
+    (or any error that is not an out-of-memory one) scores ``PPL_FAILED`` (99999), which fails
+    the request or the document (``ppl_batch_lines`` ``skipped``, D13): the service raises, and
+    classify_TEXT fails the document. Before this, one out-of-memory batch scored all of its
+    lines 99999 (atrium-digital-convert#5: 1,280 lines in 6 documents).
     """
     if not texts:
         return []
@@ -1574,7 +1597,7 @@ def _trailing_fill_rescued(text_source: str, valid_word_ratio: float, word_count
 
 def is_forgiven_headline(text: str, garbage_density: float) -> bool:
     """(#3 2026-07-02 calibration) Recognise short numbered headlines/captions
-    (``"2, Popis nálezu i - 3"``, ``"Plánek č. 1"``) and bare domain
+    (``"3, Popis lokality i - 4"``, ``"Řez č. 2"``) and bare domain
     abbreviations (``mm``, ``Tb.``, ``č.neg.``) that would otherwise mis-route
     to Trash/Non-text purely because the digits/symbols around one or two real
     words drag ``valid_word_ratio`` down.
@@ -1598,10 +1621,10 @@ def is_forgiven_headline(text: str, garbage_density: float) -> bool:
     A line is forgiven only when it carries BOTH real *content* (a clean word,
     abbreviation, or function word) AND genuine numbering/abbreviation *context*
     (a digit, roman numeral, or domain abbreviation). Requiring the context term
-    is what keeps a bare short prose fragment (``"popel dřevo kůstky"``) — no
+    is what keeps a bare short prose fragment (``"popel úlomky ozdobky"``) — no
     numbering, no abbreviation — out of the forgiveness path; those must route on
     their own quality score, exactly as before this pass. Every DanaKriv example
-    carries such context (``2, ...``, ``4. ...``, ``Plánek č. 1``, ``mm``).
+    carries such context (``3, ...``, ``6. ...``, ``Řez č. 2``, ``mm``).
 
     Deliberately tight: a single OCR-mangled token (``oAOrt``, ``vyt1ačená``)
     or an over-long digit run (an archive/stamp code, not a caption number)
