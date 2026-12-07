@@ -58,11 +58,14 @@ Records and paradata made with v2.0.0-beta (paradata 3.0, `tool_version` in each
 
 A run of v2.0.1-beta or later differs from them in two ways: `content.text` has a blank line between blocks and
 between pages, and a paradata file is named `<run_id>-<8 hex>_<program>.json` (the run summary
-`<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`).
+`<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`). From v2.0.2-beta a line's `lang` is ISO 639-1 (`cs`, not
+`ces_Latn`) and is left out for a language without a two-letter code.
+
+On the [`research` branch](https://github.com/ufal/atrium-ocr-postprocess/tree/research/data_samples) since 2.1.0-beta: PAGE_TXT_LLM/ (the GLM-4v method's page
+texts), DOC_LINE_CATEG_gpt/ and DOC_LINE_STATS_gpt/ (the distilgpt2 perplexity model's outputs) and the
+`arub_page_stats_SHORT.csv` / `arup_page_stats_SHORT.csv` excerpts.
 
 Directory roles mirror the batch pipeline: ALTO/ (source) -> PAGE_ALTO/ (page splits) -> PAGE_TXT* (text
-extraction) -> DOC_LINE_CATEG*, DOC_LINE_STATS* (classification + aggregation). The *_gpt variants correspond to the distilgpt2
-perplexity model; the unsuffixed ones to Qwen2.5-0.5B.
+extraction) -> DOC_LINE_CATEG, DOC_LINE_STATS (classification + aggregation), with the Qwen2.5-0.5B perplexity model.
 
-`DOC_LINE_STATS*/` are regenerated with each change to `aggregate_STAT.py`; they carry the five category ratios. The two `*_page_stats_SHORT.csv` excerpts are not: they come from an older run, still carry `avg_symbol`
-and have no ratio columns. Use them to see the shape of a corpus table, and `DOC_LINE_STATS*/` for today's columns.
+`DOC_LINE_STATS/` is regenerated with each change to `aggregate_STAT.py`; it carries the five category ratios.
