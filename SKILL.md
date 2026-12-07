@@ -6,7 +6,7 @@ description: Builds the ATRIUM document record from the docproc layout (digital-
 # ATRIUM ocr-postprocess Skill 🧹
 
 This skill provides agent access to the **ATRIUM ocr-postprocess** service (formerly alto-postprocess): the
-record builder of the ATRIUM route (`POST /build_record`, release 2.0.1-beta: the record from the docproc, every line
+record builder of the ATRIUM route (`POST /build_record`, release 2.1.0-beta: the record from the docproc, every line
 scored) and language identification and quality classification of document lines (`POST /process`).
 It follows a **server-client** design: a FastAPI server (in `service/`) runs the
 models (LayoutReader, FastText, Qwen2.5-0.5B perplexity), and a zero-dependency

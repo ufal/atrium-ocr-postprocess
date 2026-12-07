@@ -25,8 +25,10 @@ The design follows a strict server-client split:
   it: quality-category semantics, routing rules, error playbooks.
 
 For the batch pipeline, statistics tooling, and full project documentation, see the
-[`test`](https://github.com/ufal/atrium-ocr-postprocess/tree/test) branch - this
-branch intentionally carries only what the skill needs.
+[`test`](https://github.com/ufal/atrium-ocr-postprocess/tree/test) branch; the GLM-4v method, the quality model, the
+optimisation and dataset tools and the decision-model line tool are on the
+[`research`](https://github.com/ufal/atrium-ocr-postprocess/tree/research) branch. This branch intentionally carries
+only what the skill needs.
 
 ### Table of contents 📑
 
