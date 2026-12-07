@@ -56,10 +56,10 @@ Records and paradata (paradata 3.0; each file names the version and the commit i
   with `--out-dir data_samples/RECORD --paradata-dir data_samples/paradata/record`.
 - paradata/record/ — one log per record (`<run_id>-<8 hex>_ocr-postprocess.json`): the docproc read and the record
   written, by distribution name and SHA-512.
-- paradata/batch/ — made with v2.0.0-beta: the stage logs and the merged run summary (`*_pipeline-run.json`) of one
-  batch pipeline run over ALTO/ (LayoutReader), written to a scratch folder so that the committed outputs below stay
-  as they are. A run of v2.0.1-beta or later names them `<run_id>-<8 hex>_<program>.json` (the run summary
-  `<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`).
+- paradata/batch/ — the stage logs (`<run_id>-<8 hex>_ocr-postprocess.json`) and the merged run summary
+  (`<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`) of the batch pipeline run that wrote PAGE_ALTO/,
+  `test_alto_stats.csv`, PAGE_TXT_LR/, DOC_LINE_CATEG/ and DOC_LINE_STATS/ from ALTO/ (`run_pipeline.py --method
+  layoutreader`, on a GPU). Its page summary, `samples_page_stats.csv`, is named in the paradata but not committed.
 
 The files are as the tools wrote them; the whitespace hooks leave the generated folders alone, so the SHA-512s still
 match.
