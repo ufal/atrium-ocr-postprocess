@@ -2546,3 +2546,10 @@ Documentation only; no code, test or configuration change.
 * **The sync at each tag:** the pull request carries this repository's script, rehearsed with this branch standing in
   for `v2.1.0-beta`.
 * **Not pushed.**
+
+## 2026-12-07 — #14: waiting for the open ATR's list
+
+* **Decided (the user, 12-07):** tasks 1–2 of #14 wait for the open ATR's list of what it will not emit
+  (aiscr-docs-pipeline#17); David Novák is not asked to chase it.
+* **Logs:** a Status line in plan 14.
+* **Not pushed.**
