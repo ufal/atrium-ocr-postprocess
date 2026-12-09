@@ -2579,7 +2579,7 @@ Documentation only; no code, test or configuration change.
   * a part that is not a job crate, refused before the classifier runs;
   * a service started with the variable, which writes no job crate.
   * The fast lane gives 1898 passed, 3 skipped.
-* **Noted, not changed:** a step re-run is keyed on its config's script or keys and its inputs. So
-  `build_record.py` (`command`) and `/build_record` (`endpoint`) on the same inputs are two steps, and a job crate
-  holding both fails the merge as a version written twice.
+* **Found, fixed in the hub:** a re-run was keyed on the config's script or keys, so `build_record.py` (`command`)
+  and `/build_record` (`endpoint`) on the same inputs were two steps. A job crate holding both failed the merge
+  (a version written twice). The hub's follow-up keys a re-run on the record type and the inputs alone.
 * **Not pushed;** the pins move after the hub merges.
