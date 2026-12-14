@@ -1,0 +1,155 @@
+{
+  "version": "1.1",
+  "sourceFormat": "pdf-digital",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "width": 612.0,
+      "height": 792.0,
+      "coordinateUnit": "pt",
+      "blocks": [
+        {
+          "id": "p1-b0",
+          "type": "figure",
+          "bbox": [
+            60.0,
+            92.0,
+            552.0,
+            672.0
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "flags": [
+            "source:vector"
+          ],
+          "children": [
+            "p1-b0.t0"
+          ]
+        },
+        {
+          "id": "p1-b0.t0",
+          "type": "text",
+          "bbox": [
+            110.0,
+            124.863,
+            487.338,
+            665.449
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "parent": "p1-b0",
+          "content": "Plan sondy 3, situace vykopu a profily\n+0,000\nObj. 500 a 501\nS-2\nR3\nA1\nB2\n15,30\nM 1:50 / JTSK 744 123,45 / 1 045 678,90",
+          "lines": [
+            {
+              "text": "Plan sondy 3, situace vykopu a profily",
+              "bbox": [
+                150.0,
+                124.863,
+                300.57,
+                133.863
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "+0,000",
+              "bbox": [
+                260.0,
+                187.242,
+                278.516,
+                193.242
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "Obj. 500 a 501",
+              "bbox": [
+                250.0,
+                265.656,
+                302.48,
+                273.656
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "S-2",
+              "bbox": [
+                420.0,
+                337.242,
+                429.336,
+                343.242
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "R3",
+              "bbox": [
+                110.0,
+                367.242,
+                117.668,
+                373.242
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "A1",
+              "bbox": [
+                120.0,
+                587.242,
+                127.338,
+                593.242
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "B2",
+              "bbox": [
+                480.0,
+                587.242,
+                487.338,
+                593.242
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "15,30",
+              "bbox": [
+                300.0,
+                627.242,
+                315.012,
+                633.242
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "M 1:50 / JTSK 744 123,45 / 1 045 678,90",
+              "bbox": [
+                300.0,
+                658.449,
+                428.03,
+                665.449
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ],
+      "textLayer": "digital"
+    }
+  ],
+  "metadata": {
+    "routing": {
+      "pages": [
+        {
+          "page": 1,
+          "route": "text-layer",
+          "text_layer": true
+        }
+      ],
+      "counts": {
+        "by_route": {
+          "text-layer": 1
+        }
+      }
+    }
+  }
+}

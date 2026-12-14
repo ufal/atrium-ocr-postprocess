@@ -64,6 +64,7 @@ for _bootstrap_path in (_repo_root, _current_dir):
 # across every service and enforced by para-drift.reusable.yml.
 from atrium_service import (  # noqa: E402
     JOB_PART_DESCRIPTION,
+    ORIGINAL_NAME_DESCRIPTION,
     AtriumDocument,
     AtriumHTTPError,
     CreateAction,
@@ -81,6 +82,7 @@ from atrium_service import (  # noqa: E402
     job_with_action,
     operation_id,
     parse_job_part,
+    parse_original_name,
     parse_record_part,
     read_tool_version,
     read_upload_bounded,
@@ -396,7 +398,7 @@ class ProcessResponse(BaseModel):
     paradata: Optional[CreateAction] = Field(
         description=(
             "The call's provenance (paradata 3.0, atrium-project#84): its Process Run Crate `CreateAction`. "
-            "`object` names the upload (`original`) and the record read, `result` the record written with the "
+            "`object` names the upload (by `original_name`, else `original`) and the record read, `result` the record written with the "
             "blocks and fields written, each by SHA-512. The record carries no run data."
         ),
     )
@@ -953,6 +955,7 @@ async def process_document(
     paradata_job: UploadFile = File(
         None, description=JOB_PART_DESCRIPTION, json_schema_extra={"contentMediaType": "application/json"}
     ),
+    original_name: Optional[str] = Form(None, description=ORIGINAL_NAME_DESCRIPTION),
 ) -> JSONResponse:
     """
     Upload an ALTO XML, plain-text or generic JSON file — or (#31) any other text-bearing
@@ -984,7 +987,7 @@ async def process_document(
     in, `document_json_out` out — still work and are deprecated in the spec.
 
     Record schema 2.0 (atrium-project#84): the record carries no run data; the call's
-    `paradata` name the upload (`original`) and the record read and written, by SHA-512. The
+    `paradata` name the upload (by `original_name`) and the record read and written, by SHA-512. The
     pipeline builds records from docproc (`/build_record`); this endpoint stays for batch and
     research inputs (ALTO, text, documents).
 
@@ -996,7 +999,12 @@ async def process_document(
     `sym_count`, `upper_count`, `repeated_count`, `ldl_fuses`, `gibberish`, `word_weird`),
     `quality_score`, `categ` (`Clear`, `Noisy`, `Trash`, `Non-text`, `Empty`), and on a paged
     upload `page_index` and `page` (the label).
+
+    The paradata name the upload by `original_name`, the workflow's name for the original
+    (`original` without one; 422 `invalid_original_name` for one that cannot be; atrium-project#84,
+    13 December).
     """
+    source_name = parse_original_name(original_name)
     if not file.filename:
         raise HTTPException(status_code=422, detail="Filename is missing from the upload.")
     if not file.content_type:
@@ -1052,7 +1060,7 @@ async def process_document(
     upload_mb = MAX_UPLOAD.get()
     content = await read_upload_bounded(file, upload_mb, "File")
     # What the call read, by content (the action's `object`), taken before `content` is dropped.
-    para_logger.add_input(ORIGINAL_DISTRIBUTION, content, media_type=file.content_type)
+    para_logger.add_input(source_name, content, media_type=file.content_type)
     upload_sha512 = hashlib.sha512(content).hexdigest()
 
     # The record, read before any model runs so a record that cannot be opened is refused
@@ -1506,13 +1514,9 @@ def _upload_source(task_type: str, result: Dict[str, Any], filename: str, sha512
     return {"sha512": sha512, "filename": filename, "media_type": media_type or None, "origin": origin or None}
 
 
-#: The upload's distribution name. AMČR's name for the original is open (atrium-project#84, Q11).
-ORIGINAL_DISTRIBUTION = "original"
-
-
 def _run_action(run: ParadataLogger) -> Dict[str, Any]:
     """The call's CreateAction (paradata 3.0, atrium-project#84), from the run's paradata: `object`
-    the upload (`original`) and the record read, `result` the record written with its blocks and
+    the upload (by `original_name`, else `original`) and the record read, `result` the record written with its blocks and
     fields, each by SHA-512. The classified lines are the answer, not a stored output: not named."""
     if run.record is None:
         run.finalize()

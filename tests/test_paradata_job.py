@@ -152,3 +152,33 @@ def test_a_service_started_with_the_variable_writes_no_job_crate(tmp_path, monke
     monkeypatch.setenv("ATRIUM_PARADATA_JOB", str(shared))
     assert _build().status_code == 200
     assert not shared.exists()
+
+
+@patch("service.text_api.text_manager.process_text_file", create=True)
+def test_process_names_the_upload_as_the_workflow_passed_it(mock_process):
+    """atrium-project#84, 13 December: the original file's distribution name is whatever the workflow
+    passes in (`original_name`), `original` without one; a name that cannot be the original's is a
+    422 before anything is read."""
+    mock_process.return_value = {
+        "type": "plain_text",
+        "cleaned_lines": [{"line_num": 1, "text": "Mocked Line", "category": "Clear"}],
+    }
+
+    def names(**data):
+        response = client.post(
+            "/process",
+            files={"file": ("document.txt", b"Mocked Line", "text/plain")},
+            data={"task_type": "text", **data},
+        )
+        assert response.status_code == 200, response.text
+        return [entry["name"] for entry in response.json()["paradata"]["object"]]
+
+    assert names() == ["original"]
+    assert names(original_name="soubor/txt") == ["soubor/txt"]
+    response = client.post(
+        "/process",
+        files={"file": ("document.txt", b"Mocked Line", "text/plain")},
+        data={"task_type": "text", "original_name": "atrium/document-json"},
+    )
+    assert response.status_code == 422
+    assert response.json()["reason"] == "invalid_original_name"

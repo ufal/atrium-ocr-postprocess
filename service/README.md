@@ -148,6 +148,9 @@ research and batch path, outside AMČR's route.
   `Empty` line and counts in `line`, as in the batch output.
 * `paradata_job` (optional): the document's job crate; see [The job crate](#the-job-crate). `/build_record` and
   `/score_record` take it too.
+* `original_name` (optional): the original file's AMČR distribution name, as the workflow stores it. The paradata
+  name the upload by it, unchanged, and by `original` without one; a name that cannot be the original's is a `422`
+  `invalid_original_name` (atrium-project#84, 13 December).
 
 Every response carries `limits_applied`: the limits that shaped the result without refusing it (see
 [Limits](#limits)), `[]` when none did. It also carries `paradata`, the call's provenance
@@ -303,7 +306,10 @@ curl -X POST "http://localhost:8000/build_record" \
   document: no `needsAtr` page in `text_layer_docproc` (`not_mixed`), the two swapped (`docproc_roles`), different
   pages (`page_mismatch`), forced pages the ATR echoes other than digital-convert's (`forced_mismatch`), a page whose
   unit or size differs beyond 2 pt or 1 % (`coordinate_mismatch`), a text-layer page the ATR has no block on
-  (`atr_page_missing`).
+  (`atr_page_missing`). Both producers measure the displayed page (CropBox, `/Rotate`, UserUnit): digital-convert
+  since 2.0.0-beta, the open ATR since aiscr-atr `91214a1`. One rotated and one cropped text-layer page
+  (digital-convert's `scan_page_rotated.pdf`, `scan_page_cropped.pdf`) are checked once the open ATR is connected
+  (atrium-project#84, 13 December); until then such a mixed document fails here.
 * **Out** (`BuildRecordResponse`): `document_json`, `limits_applied` and `paradata`: `object` the docproc (and
   digital-convert's, `stored: false`) and the seed, `result` the record with the blocks and fields written, each by
   SHA-512; `parameters.atr_pages` for a mixed document.
@@ -364,6 +370,7 @@ the readers take as `accepted`.
 | 415  | `unsupported_media_type` | a kind of file this service does not read (`binary_content`, `image_needs_ocr`, `legacy_office_unsupported`, `archive_unsupported`)                                                                                                         | send a kind in `accepted`; an image needs OCR first; convert DOC or XLS to DOCX or XLSX                 |
 | 409  | `invalid_paradata_job`   | the `paradata_job` already holds a run of this step on the same inputs, and `ATRIUM_PARADATA_JOB_ON_RERUN` is `fail`                                                                                                                        | send the job crate as the last step returned it, or change the policy                                   |
 | 422  | `invalid_paradata_job`   | the `paradata_job` part is not a job crate (not JSON, not an RO-Crate, or edited outside its blocks)                                                                                                                                        | send the job crate as the last step returned it                                                         |
+| 422  | `invalid_original_name`  | `/process`: the `original_name` holds whitespace, a control character or `://`, is over 128 characters, or is another AMČR distribution's name                                                                                              | send the name AMČR stores the original under, or none                                                   |
 | 422  | `invalid_record`         | the `document_json` / `document_record` part cannot be opened (not UTF-8 JSON, not an object, a newer `schema_version` major), or its `pages` or `lines` is not a list of objects; on `/build_record` also a seed the record schema refuses | send the record the previous stage returned, or none; update this service if the record is newer        |
 | 422  | `limit_exceeded`         | the PDF reader's time limit (`timeout`); a content limit that trims, skips or stops a result, on `/process`, `/build_record` and `/score_record` (D13)                                                                                      | split the PDF or raise `ATRIUM_TEXT_INGEST_READER_TIMEOUT_S`; a retry of the same file will not help    |
 | 422  | `null`                   | a supported file that cannot be read (`corrupt`, `encrypted`, `malformed`, `no_text`, …), a JSON upload that does not parse, an ALTO upload that is not ALTO (`malformed`), or request validation (an unknown `task_type`, …)               | repair or decrypt the file `cause` names; send ALTO with `task_type=alto`; fix the field `errors` names |

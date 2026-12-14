@@ -2583,3 +2583,26 @@ Documentation only; no code, test or configuration change.
   and `/build_record` (`endpoint`) on the same inputs were two steps. A job crate holding both failed the merge
   (a version written twice). The hub's follow-up keys a re-run on the record type and the inputs alone.
 * **Not pushed;** the pins move after the hub merges.
+
+## 2026-12-14 — atrium-project#84: ARÚP's answers of 13 December
+
+* **Answered (motyc, 12-13, [atrium-project#84](https://github.com/ufal/atrium-project/issues/84#issuecomment-7677181580)):**
+  2 (a), real record ids may stay, labelled, but no invented label on a real id; 3 (c), the open ATR measures the
+  displayed page; 4 (a), AMČR stores the record as the builder writes it; 5 (a), physical page numbers only;
+  6 (a), the names kept (`unit: block`, the decode flags, `split`, `origin: digital` for text files), the
+  original's name is the workflow's.
+* **Built (not pushed):**
+  * `/process` takes `original_name`; the paradata name the upload by it (`original` without one; 422
+    `invalid_original_name`). `service/openapi.json` re-exported.
+  * The invented gold rows of `tests/test_gold_objective.py` and `tests/test_corpus_change.py` use `TST<year><seq>`
+    ids instead of AMČR-shaped ones; the parse-only cases keep `CTX`/`MTX`.
+  * The scoring tests' record is numbered by page (`1`–`4`, not `i`, `1`, `2`, `3`): the shared validator now
+    refuses a printed label. A builder test holds `page == str(page_index)`.
+  * `tests/fixtures/docproc/vector-plan.digital-convert.docproc.json` (digital-convert's docproc of its invented
+    plan) and a test: every label line keeps the figure's `.t0` block, on a page `forced+figures` selects (answer 8).
+  * `service/README.md`: the open ATR measures the displayed page, the rotated and cropped pages to check once it
+    is connected; the field and the reason. The CONTRIBUTING row. The shared modules re-vendored.
+* **Checked:** `/build_record` and `/score_record` answers give the stored bytes back (`record_from_answer.py`, three
+  docprocs). The fast lane passes; ruff is clean.
+* **Left:** the gold sidecars on `research` get the same labelling at its next sync.
+* **Not pushed;** the pins move after the hub merges.

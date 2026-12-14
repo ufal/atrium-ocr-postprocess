@@ -689,3 +689,31 @@ def test_the_command_and_the_service_build_the_same_record(tmp_path, fixture, se
         k: v for k, v in service["config"].items() if k != "endpoint"
     }
     assert cli["action_status"] == service["action_status"] == "completed"
+
+
+def test_every_page_is_its_physical_number(tmp_path):
+    """ARÚP keeps physical page numbers only, for now (atrium-project#84, 13 December, answer 5):
+    each `pages[]` row's `page` is its `page_index`, and every line names its page so."""
+    record = json.loads(
+        build_record.build(_bytes(_docproc("scan.atr")), str(tmp_path), seed=SEED, classify=_classify).data
+    )
+    assert [p["page"] for p in record["pages"]] == [str(p["page_index"]) for p in record["pages"]]
+    assert {line["page"] for line in record["lines"]} <= {p["page"] for p in record["pages"]}
+
+
+def test_a_drawings_labels_stay_linked_to_its_figure(tmp_path):
+    """ARÚP's proposal of 13 December (atrium-project#84, answer 8): a plan drawn as vectors is a
+    picture, its page goes to page classification, and its labels stay linked to the figure. The
+    docproc is digital-convert's of its invented `vector_plan.pdf` (2.1.0-beta): a `figure` block
+    whose `.t0` child holds the plan's labels. Every label line keeps that block's id in the record,
+    and `forced+figures` selects the page."""
+    import atrium_page_selection
+
+    docproc = _docproc("vector-plan.digital-convert")
+    figure = next(b for b in docproc["pages"][0]["blocks"] if b["type"] == "figure")
+    assert figure["children"] == [figure["id"] + ".t0"]
+    assert atrium_page_selection.figure_pages(docproc) == [1]
+    record = json.loads(build_record.build(_bytes(docproc), str(tmp_path), doc_id="C-1", classify=_classify).data)
+    labels = [line for line in record["lines"] if line["block"] == figure["id"] + ".t0"]
+    assert labels and len(labels) == len(record["lines"])
+    assert {line["text_source"] for line in labels} == {"text-layer"}
