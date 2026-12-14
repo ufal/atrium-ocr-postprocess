@@ -67,27 +67,27 @@ def _line(page: str, line: int, text: str, block: str, bbox=None) -> dict:
 
 def _digital_record() -> dict:
     """A born-digital record as the record builder writes it (`build_record.py`, atrium-project#84):
-    four pages, the last one empty."""
+    four pages, the last one empty, each `page` its physical number (ARÚP, 13 December)."""
     doc = DocumentRecord("C-202000543A-DT-27", "ocr-postprocess")
     doc.set_source(sha512=SHA512, filename="report.pdf", media_type="application/pdf", origin="digital", page_count=4)
     doc.merge_block(
         "pages",
         [
-            {"page_index": 1, "page": "i", "content_status": "text"},
-            {"page_index": 2, "page": "1", "content_status": "text"},
-            {"page_index": 3, "page": "2", "content_status": "text"},
-            {"page_index": 4, "page": "3", "content_status": "empty"},
+            {"page_index": 1, "page": "1", "content_status": "text"},
+            {"page_index": 2, "page": "2", "content_status": "text"},
+            {"page_index": 3, "page": "3", "content_status": "text"},
+            {"page_index": 4, "page": "4", "content_status": "empty"},
         ],
     )
     doc.merge_block(
         "lines",
         [
-            _line("i", 1, "ok: Zpráva o výzkumu", "p1-b1", bbox=[72, 64, 388, 80]),
-            _line("i", 2, "sondI", "p1-b2"),  # digital-convert flagged it decode:garbled in docproc
-            _line("i", 3, "xx#&@", "p1-b2"),
-            _line("1", 1, "ok: Hradiště", "p2-b1"),
-            _line("1", 2, "   ", "p2-b1"),
-            _line("2", 1, "Ä‚Ä", "p3-b1"),  # flagged decode:inverted in docproc
+            _line("1", 1, "ok: Zpráva o výzkumu", "p1-b1", bbox=[72, 64, 388, 80]),
+            _line("1", 2, "sondI", "p1-b2"),  # digital-convert flagged it decode:garbled in docproc
+            _line("1", 3, "xx#&@", "p1-b2"),
+            _line("2", 1, "ok: Hradiště", "p2-b1"),
+            _line("2", 2, "   ", "p2-b1"),
+            _line("3", 1, "Ä‚Ä", "p3-b1"),  # flagged decode:inverted in docproc
         ],
         key_fields=["page", "line"],
     )
@@ -121,17 +121,17 @@ def test_every_line_with_text_gets_the_scoring_fields_only(classifier):
     # every line with text, flagged or not (D18 rule 2), in record order, as it is
     assert classifier.call_args.args[0] == ["ok: Zpráva o výzkumu", "sondI", "xx#&@", "ok: Hradiště", "Ä‚Ä"]
     assert [(e["page"], e["line"], e["categ"]) for e in body["cleaned_lines"]] == [
-        ("i", 1, "Clear"),
-        ("i", 2, "Trash"),
-        ("i", 3, "Trash"),
         ("1", 1, "Clear"),
-        ("2", 1, "Trash"),
+        ("1", 2, "Trash"),
+        ("1", 3, "Trash"),
+        ("2", 1, "Clear"),
+        ("3", 1, "Trash"),
     ]
     assert not any("line_num" in e or "category" in e for e in body["cleaned_lines"]), "the record's names"
     assert {p["page"]: (p["lines_scored"], p["skipped_empty"]) for p in body["pages"]} == {
-        "i": (3, 0),
-        "1": (1, 1),
-        "2": (1, 0),
+        "1": (3, 0),
+        "2": (1, 1),
+        "3": (1, 0),
     }
     assert all("skipped_decode_verdict" not in p for p in body["pages"])
 
@@ -139,14 +139,14 @@ def test_every_line_with_text_gets_the_scoring_fields_only(classifier):
     validate_document(out)
     lines = {(r["page"], r["line"]): r for r in out["lines"]}
     # The classifier's `ces` is stated as ISO 639-1 in the record (atrium-project#84, D8).
-    assert lines[("i", 1)]["categ"] == "Clear" and lines[("i", 1)]["lang"] == "cs"
-    assert lines[("i", 1)]["text"] == "ok: Zpráva o výzkumu" and lines[("i", 1)]["bbox"] == [72, 64, 388, 80]
-    assert lines[("i", 2)]["categ"] == "Trash" and lines[("2", 1)]["categ"] == "Trash"
-    assert lines[("i", 2)]["block"] == "p1-b2" and lines[("i", 2)]["text_source"] == "text-layer"
-    assert "categ" not in lines[("1", 2)], "a line without text is not scored"
+    assert lines[("1", 1)]["categ"] == "Clear" and lines[("1", 1)]["lang"] == "cs"
+    assert lines[("1", 1)]["text"] == "ok: Zpráva o výzkumu" and lines[("1", 1)]["bbox"] == [72, 64, 388, 80]
+    assert lines[("1", 2)]["categ"] == "Trash" and lines[("3", 1)]["categ"] == "Trash"
+    assert lines[("1", 2)]["block"] == "p1-b2" and lines[("1", 2)]["text_source"] == "text-layer"
+    assert "categ" not in lines[("2", 2)], "a line without text is not scored"
     assert len(out["lines"]) == len(record["lines"]) and len(out["pages"]) == len(record["pages"])
     pages = {p["page_index"]: p for p in out["pages"]}
-    assert pages[2]["quality_band"] == "Clear" and pages[1]["page"] == "i"
+    assert pages[2]["quality_band"] == "Clear" and pages[1]["page"] == "1"
     assert pages[3]["quality_band"] == "Trash" and "quality_score" not in pages[3], "no Clear or Noisy line"
     assert not {"quality_score", "quality_band"} & set(pages[4]), "an empty page has no page score (rule 7)"
     assert out["source"] == record["source"] and out["doc_id"] == record["doc_id"]
@@ -184,21 +184,21 @@ def test_a_block_unit_keeps_its_score_but_not_its_pages(classifier):
     body = _post(record).json()
     out = body["document_json"]
     assert out["lines"][3]["unit"] == "block" and out["lines"][3]["categ"] == "Clear"
-    page_1 = next(p for p in out["pages"] if p["page"] == "1")
+    page_1 = next(p for p in out["pages"] if p["page"] == "2")
     assert "quality_score" not in page_1 and "quality_band" not in page_1
     assert out["quality_summary"]["lines"]["block_units"] == 1
 
 
 def test_the_pages_field_selects_by_the_records_own_keys(classifier):
-    body = _post(_digital_record(), pages="1").json()
-    assert [(e["page"], e["line"]) for e in body["cleaned_lines"]] == [("1", 1)]
-    assert [p["page"] for p in body["pages"]] == ["1"]
+    body = _post(_digital_record(), pages="2").json()
+    assert [(e["page"], e["line"]) for e in body["cleaned_lines"]] == [("2", 1)]
+    assert [p["page"] for p in body["pages"]] == ["2"]
     lines = {(r["page"], r["line"]): r for r in body["document_json"]["lines"]}
-    assert "categ" not in lines[("i", 1)]
+    assert "categ" not in lines[("1", 1)]
 
 
 def test_a_page_key_the_record_does_not_have_is_422(classifier):
-    response = _post(_digital_record(), pages="1, zz")
+    response = _post(_digital_record(), pages="2, zz")
     assert response.status_code == 422
     assert response.json()["detail"] == "pages: the record has no page zz."
     classifier.assert_not_called()
@@ -284,20 +284,20 @@ def test_write_scores_never_adds_a_row_and_leaves_an_empty_page_unscored(tmp_pat
         str(tmp_path),
         doc_id,
         pages=[
-            {"page": "i", "quality_score": 0.5},
+            {"page": "1", "quality_score": 0.5},
             {"page": "zz", "quality_score": 0.1},
-            {"page": "3", "quality_score": 0.2},  # the empty page
+            {"page": "4", "quality_score": 0.2},  # the empty page
         ],
         lines=[
-            {"page": "i", "line": 2, "categ": "Clear"},
-            {"page": "i", "line": 9, "categ": "Clear"},  # no such row
-            {"page": "1", "line": 1, "categ": "Noisy", "quality_score": 0.5},
+            {"page": "1", "line": 2, "categ": "Clear"},
+            {"page": "1", "line": 9, "categ": "Clear"},  # no such row
+            {"page": "2", "line": 1, "categ": "Noisy", "quality_score": 0.5},
         ],
     )
     out = json.loads(Path(written).read_text(encoding="utf-8"))
     lines = {(r["page"], r["line"]): r for r in out["lines"]}
-    assert lines[("i", 2)]["categ"] == "Clear" and ("i", 9) not in lines
-    assert lines[("1", 1)]["categ"] == "Noisy"
+    assert lines[("1", 2)]["categ"] == "Clear" and ("1", 9) not in lines
+    assert lines[("2", 1)]["categ"] == "Noisy"
     pages = {p["page_index"]: p for p in out["pages"]}
     assert list(pages) == [1, 2, 3, 4]
     assert pages[1]["quality_score"] == 0.5 and "quality_score" not in pages[4]

@@ -38,16 +38,18 @@ SAMPLE_DIR = _ROOT / "data_samples" / "DOC_LINE_CATEG"
 
 #: A synthetic gold sidecar in the shape the annotation rounds delivered (the gold sets themselves
 #: are on the `research` branch since 2.1.0-beta): key columns, the human label, the round, and
-#: documents from two decades so the report's strata have something to split.
+#: documents from two decades so the report's strata have something to split. The labels are
+#: invented, so the ids are synthetic: `TST<year><seq>`, which parses like an AMČR id but names no
+#: record (atrium-project#84, 13 December: no invented label on a real file id).
 _SIDECAR_ROWS = [
-    ("CTX192400709", "1", "47", "Noisy", "round_a"),
-    ("CTX192500125", "3", "13", "Noisy", "round_a"),
-    ("CTX192500200", "1", "26", "Trash", "round_a"),
-    ("CTX192600101", "2", "5", "Clear", "round_a"),
-    ("CTX201000310", "1", "3", "Clear", "round_b"),
-    ("CTX201100042", "4", "18", "Short", "round_b"),
-    ("CTX201200077", "2", "9", "Trash", "round_b"),
-    ("CTX201300015", "1", "1", "Clear", "round_b"),
+    ("TST192400709", "1", "47", "Noisy", "round_a"),
+    ("TST192500125", "3", "13", "Noisy", "round_a"),
+    ("TST192500200", "1", "26", "Trash", "round_a"),
+    ("TST192600101", "2", "5", "Clear", "round_a"),
+    ("TST201000310", "1", "3", "Clear", "round_b"),
+    ("TST201100042", "4", "18", "Short", "round_b"),
+    ("TST201200077", "2", "9", "Trash", "round_b"),
+    ("TST201300015", "1", "1", "Clear", "round_b"),
 ]
 
 
@@ -393,7 +395,7 @@ def test_the_gold_report_always_shows_its_composition(sidecar):
     """
     gold = pd.read_csv(sidecar, dtype=str, keep_default_na=False)
     sample = pd.concat(
-        [gold[gold.file.str.startswith("CTX192")].head(4), gold[gold.file.str.startswith("CTX201")].head(4)]
+        [gold[gold.file.str.startswith("TST192")].head(4), gold[gold.file.str.startswith("TST201")].head(4)]
     )
     old = sample.copy()
     old["categ"] = "Clear"

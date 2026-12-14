@@ -162,7 +162,7 @@
     "/process": {
       "post": {
         "summary": "Process Document",
-        "description": "Upload an ALTO XML, plain-text or generic JSON file — or (#31) any other text-bearing\ndocument: PDF, DOCX, ODT, XLSX/ODS, PPTX/ODP, EPUB, RTF, HTML/hOCR, PAGE XML, TEI,\nMarkdown, CSV/TSV, JSON Lines, ABBYY/DjVu XML, Tesseract TSV, SRT/VTT, EML/MBOX,\ngzip/bz2/xz-compressed files and ZIP bundles of page files. `task_type=\"auto\"`\nkeeps `.txt` → text and `.json` → json; `.xml` and every other extension are\ndecided from the bytes (an uncompressed ALTO root → alto, anything readable →\ndocument). Document results carry `page_index`/`page` per line and a `pages`\nsummary; so do text uploads with form feeds and JSON uploads of several pages, paged as\nthe batch pipeline pages them. The readers use the config's [TEXT_INGEST] settings.\n\n`reading_order=alto` keeps an ALTO's own line order (no LayoutReader), and\n`include_record=true` returns a new record when none was sent (atrium-project#72, the\nservice–CLI alignment).\n\nErrors name the reader's code at the start of `detail` and, but for a named limit, as\n`cause`: 415 `unsupported_media_type` for a file of a kind this service does not read\n(binary_content, legacy_office_unsupported, image_needs_ocr, archive_unsupported), with\nthe readable extensions as `accepted`; 413 `limit_exceeded` for a file over a size or\ncount limit (too_large, zip_limits_exceeded; 422 for the reader's time limit, timeout);\n422 for a supported kind that cannot be read (corrupt, encrypted, malformed, no_text,\n...); 501 when this deployment lacks the reader's optional dependency\n(dependency_missing). A record part that cannot be opened is 422 `invalid_record`.\nEvery response carries `limits_applied` (atrium-project#53).\n\nThe record goes in `document_json` and comes back in `document_json`, as with every\nother ATRIUM service (atrium-project#32 round 2). The earlier names — `document_record`\nin, `document_json_out` out — still work and are deprecated in the spec.\n\nRecord schema 2.0 (atrium-project#84): the record carries no run data; the call's\n`paradata` name the upload (`original`) and the record read and written, by SHA-512. The\npipeline builds records from docproc (`/build_record`); this endpoint stays for batch and\nresearch inputs (ALTO, text, documents).\n\nReturns the classified lines (`ProcessLine`), in the record's field names (atrium-project#84):\n`line` (1-based, in reading order, per page of a paged upload; a blank line counts), `text`,\n`lang` and `lang_score` (after the expected-language remap), `original_lang` and\n`orig_lang_score` (FastText's own), `perplexity` (the perplexity model's: 0 for a pre-filtered\nline, 99999 for a batch that could not be scored), the signals (`garbage_density`,\n`sym_count`, `upper_count`, `repeated_count`, `ldl_fuses`, `gibberish`, `word_weird`),\n`quality_score`, `categ` (`Clear`, `Noisy`, `Trash`, `Non-text`, `Empty`), and on a paged\nupload `page_index` and `page` (the label).",
+        "description": "Upload an ALTO XML, plain-text or generic JSON file — or (#31) any other text-bearing\ndocument: PDF, DOCX, ODT, XLSX/ODS, PPTX/ODP, EPUB, RTF, HTML/hOCR, PAGE XML, TEI,\nMarkdown, CSV/TSV, JSON Lines, ABBYY/DjVu XML, Tesseract TSV, SRT/VTT, EML/MBOX,\ngzip/bz2/xz-compressed files and ZIP bundles of page files. `task_type=\"auto\"`\nkeeps `.txt` → text and `.json` → json; `.xml` and every other extension are\ndecided from the bytes (an uncompressed ALTO root → alto, anything readable →\ndocument). Document results carry `page_index`/`page` per line and a `pages`\nsummary; so do text uploads with form feeds and JSON uploads of several pages, paged as\nthe batch pipeline pages them. The readers use the config's [TEXT_INGEST] settings.\n\n`reading_order=alto` keeps an ALTO's own line order (no LayoutReader), and\n`include_record=true` returns a new record when none was sent (atrium-project#72, the\nservice–CLI alignment).\n\nErrors name the reader's code at the start of `detail` and, but for a named limit, as\n`cause`: 415 `unsupported_media_type` for a file of a kind this service does not read\n(binary_content, legacy_office_unsupported, image_needs_ocr, archive_unsupported), with\nthe readable extensions as `accepted`; 413 `limit_exceeded` for a file over a size or\ncount limit (too_large, zip_limits_exceeded; 422 for the reader's time limit, timeout);\n422 for a supported kind that cannot be read (corrupt, encrypted, malformed, no_text,\n...); 501 when this deployment lacks the reader's optional dependency\n(dependency_missing). A record part that cannot be opened is 422 `invalid_record`.\nEvery response carries `limits_applied` (atrium-project#53).\n\nThe record goes in `document_json` and comes back in `document_json`, as with every\nother ATRIUM service (atrium-project#32 round 2). The earlier names — `document_record`\nin, `document_json_out` out — still work and are deprecated in the spec.\n\nRecord schema 2.0 (atrium-project#84): the record carries no run data; the call's\n`paradata` name the upload (by `original_name`) and the record read and written, by SHA-512. The\npipeline builds records from docproc (`/build_record`); this endpoint stays for batch and\nresearch inputs (ALTO, text, documents).\n\nReturns the classified lines (`ProcessLine`), in the record's field names (atrium-project#84):\n`line` (1-based, in reading order, per page of a paged upload; a blank line counts), `text`,\n`lang` and `lang_score` (after the expected-language remap), `original_lang` and\n`orig_lang_score` (FastText's own), `perplexity` (the perplexity model's: 0 for a pre-filtered\nline, 99999 for a batch that could not be scored), the signals (`garbage_density`,\n`sym_count`, `upper_count`, `repeated_count`, `ldl_fuses`, `gibberish`, `word_weird`),\n`quality_score`, `categ` (`Clear`, `Noisy`, `Trash`, `Non-text`, `Empty`), and on a paged\nupload `page_index` and `page` (the label).\n\nThe paradata name the upload by `original_name`, the workflow's name for the original\n(`original` without one; 422 `invalid_original_name` for one that cannot be; atrium-project#84,\n13 December).",
         "operationId": "process_document",
         "requestBody": {
           "content": {
@@ -846,7 +846,7 @@
             }
           },
           "page_categories": {
-            "description": "Owner: page-classification. Predicted category per page label, for the pages forced to the ATR and the pages with `figure` blocks (H3, atrium-project#84 decision 4); a page without a category was not selected. Values come from the `page-category` scheme in the hub-canonical atrium_vocab.py -- 11 concepts, `atrium_vocab.labels_for('page-category')` -- and each has a stable URI via `atrium_vocab.concept_uri('page-category', value)`. Deliberately NOT constrained by `enum`: page-classification derives its label list from the filesystem at runtime (utils.py collect_images), so an enum here would turn a naming slip into a hard pipeline failure instead of the advisory NOTE the registry raises. See docs/skos_strategy.md 4.",
+            "description": "Owner: page-classification. Predicted category per page (keyed as pages[].page, the physical page number as a string), for the pages forced to the ATR and the pages with `figure` blocks (H3, atrium-project#84 decision 4); a page without a category was not selected. Values come from the `page-category` scheme in the hub-canonical atrium_vocab.py -- 11 concepts, `atrium_vocab.labels_for('page-category')` -- and each has a stable URI via `atrium_vocab.concept_uri('page-category', value)`. Deliberately NOT constrained by `enum`: page-classification derives its label list from the filesystem at runtime (utils.py collect_images), so an enum here would turn a naming slip into a hard pipeline failure instead of the advisory NOTE the registry raises. See docs/skos_strategy.md 4.",
             "type": "object",
             "additionalProperties": {
               "type": "string"
@@ -871,7 +871,7 @@
               "properties": {
                 "page": {
                   "type": "string",
-                  "description": "The printed page label as a string, so 'iv' or 'A-1' survive; written by the record builder, and what lines[].page and entities[].page name. Consumers must NOT derive ordering from it — use page_index."
+                  "description": "The physical page number as a string, equal to `page_index` (`\"1\"`, `\"2\"`, …): ARÚP keeps physical page numbers only for now, so a printed label (`i`, `ii`) is not carried (atrium-project#84, 13 December). Written by the record builder; what lines[].page, entities[].page, enrichment.items[].page and the page keys of page_categories and keywords.pages name (`validate_document()` checks both). A string so that a printed label can be added later without a type change; consumers order pages by page_index."
                 },
                 "page_index": {
                   "type": "integer",
@@ -995,7 +995,7 @@
               "properties": {
                 "page": {
                   "type": "string",
-                  "description": "Page LABEL, matching a pages[].page. A string for the same reason as there — 'iv' and 'A-1' must survive — so a writer must not pass an integer here: merge_block() keys rows on it, and a consumer sorting on int(page) needs pages[].page_index to order non-numeric labels."
+                  "description": "The page, as pages[].page has it: the physical page number as a string (atrium-project#84, 13 December). A writer must not pass an integer here: merge_block() keys rows on it."
                 },
                 "line": {
                   "type": "integer",
@@ -1037,7 +1037,7 @@
                   "enum": [
                     "block"
                   ],
-                  "description": "Written by the record builder only: `block` marks a row that holds a whole docproc block scored as one unit, because the block came without lines and with no line break in its text (D18 rule 5). The row keeps its categ and quality_score (rule 1) but stays out of the calibrated statistics: pages[].quality_score and quality_summary.lines.by_categ (counted as quality_summary.lines.block_units). Absent: a visual line. The name is proposed by this implementation (atrium-project#84)."
+                  "description": "Written by the record builder only: `block` marks a row that holds a whole docproc block scored as one unit, because the block came without lines and with no line break in its text (D18 rule 5). The row keeps its categ and quality_score (rule 1) but stays out of the calibrated statistics: pages[].quality_score and quality_summary.lines.by_categ (counted as quality_summary.lines.block_units). Absent: a visual line. The name is ARÚP's, confirmed on atrium-project#84 (13 December)."
                 },
                 "categ": {
                   "type": "string",
@@ -1239,6 +1239,11 @@
                       "$ref": "#/components/schemas/AtriumDocument_line_key"
                     }
                   ],
+                  "dependentRequired": {
+                    "additional_categories": [
+                      "additional_category_ids"
+                    ]
+                  },
                   "properties": {
                     "locator": {
                       "type": "string",
@@ -1249,7 +1254,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "Page label: the record line's page, or, for a document-level item, the nearest PAGE_BREAK / '## Page N' marker. With `line`, the record's line key ($defs/line_key)."
+                      "description": "The page, as pages[].page has it (the physical page number as a string): the record line's page, or, for a document-level item, the nearest PAGE_BREAK / '## Page N' marker, which must name a page of the record (`validate_document()`). With `line`, the record's line key ($defs/line_key)."
                     },
                     "extracted_keywords_cs": {
                       "type": "array",
@@ -1265,7 +1270,7 @@
                     },
                     "teater_category": {
                       "type": "string",
-                      "description": "The most relevant TEATER/AMCR vocabulary term of the line: the source label as the vocabulary spells it (e.g. `kostel`), not an ATRIUM theme. Further terms the line supports are in `additional_categories` (keyword-extract#2)."
+                      "description": "The most relevant TEATER/AMCR vocabulary term of the line: the source label as the vocabulary spells it (e.g. `kostel`), not an ATRIUM theme. Further terms the line supports are in `additional_categories` (keyword-extract#2). AMČR stores up to three terms a line, each with its concept IDs (atrium-project#84, 13 December): keyword-extract writes this term with `teater_category_ids` (a record of a release before 2.1.0-beta may lack them). Being first ranks it; it does not make the further terms wrong."
                     },
                     "teater_category_ids": {
                       "type": "array",
@@ -1291,9 +1296,9 @@
                     },
                     "additional_categories": {
                       "type": "array",
-                      "maxItems": 4,
+                      "maxItems": 2,
                       "uniqueItems": true,
-                      "description": "Further vocabulary terms the line supports, after `teater_category`, the more relevant first: source labels, as `teater_category`. Empty when no other term applies and on a meta-text line; never `teater_category` again. Written by keyword-extract (`TERMS_PER_LINE`, 3 by default, at most 5 terms in all; keyword-extract#2).",
+                      "description": "Further vocabulary terms the line supports, after `teater_category`, the more relevant first: source labels, as `teater_category`. Each is as valid as the first; the order only ranks them. Empty when no other term applies and on a meta-text line; never `teater_category` again. AMČR stores up to three terms a line, so at most two here, each with its IDs in `additional_category_ids` (atrium-project#84, 13 December). Written by keyword-extract (`TERMS_PER_LINE`, 1 to 3, 3 by default; keyword-extract#2).",
                       "items": {
                         "type": "string",
                         "minLength": 1
@@ -1301,8 +1306,8 @@
                     },
                     "additional_category_ids": {
                       "type": "array",
-                      "maxItems": 4,
-                      "description": "The records behind each of `additional_categories`, in the same order: one list per term, shaped as `teater_category_ids`.",
+                      "maxItems": 2,
+                      "description": "The concept IDs behind each of `additional_categories`, in the same order: one list per term, shaped as `teater_category_ids`. Required with `additional_categories`, and as long as it (`validate_document()`).",
                       "items": {
                         "type": "array",
                         "items": {
@@ -1621,6 +1626,18 @@
             "contentMediaType": "application/json",
             "title": "Paradata Job",
             "description": "Optional: the document's job crate (`atrium_rocrate.job_crate`, RO-Crate 1.2 JSON), as the previous step returned it. The response returns it as `paradata_job` with this call's run added to this service's own block; every other block is left as it was. A re-run of the same step on the same inputs replaces the earlier run, keeps it, or is refused with 409 (`ATRIUM_PARADATA_JOB_ON_RERUN`: replace, keep, fail). A job crate that is not one is refused with 422 `invalid_paradata_job`."
+          },
+          "original_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Name",
+            "description": "Optional: the AMČR distribution name of the original file, as the workflow stores it. The call's paradata name the original by it, unchanged; without it, `original`. A name with whitespace, a control character or `://`, longer than 128 characters, or another AMČR distribution's (`atrium/document-json`, …) is refused (422 `invalid_original_name`)."
           }
         },
         "type": "object",
@@ -2386,7 +2403,7 @@
                 "type": "null"
               }
             ],
-            "description": "The call's provenance (paradata 3.0, atrium-project#84): its Process Run Crate `CreateAction`. `object` names the upload (`original`) and the record read, `result` the record written with the blocks and fields written, each by SHA-512. The record carries no run data."
+            "description": "The call's provenance (paradata 3.0, atrium-project#84): its Process Run Crate `CreateAction`. `object` names the upload (by `original_name`, else `original`) and the record read, `result` the record written with the blocks and fields written, each by SHA-512. The record carries no run data."
           },
           "paradata_job": {
             "anyOf": [
@@ -2744,7 +2761,7 @@
             "properties": {
               "page": {
                 "type": "string",
-                "description": "The page label, as lines[].page."
+                "description": "The page, as lines[].page: the physical page number as a string."
               }
             }
           }
@@ -2831,6 +2848,12 @@
         422
       ]
     },
+    "invalid_original_name": {
+      "description": "The `original_name` sent is not a name the original can be stored under (HTTP 422): it holds whitespace, a control character or `://`, is longer than 128 characters, or is another AMČR distribution's name (`atrium/document-json`, `atr/docproc-json`, …). The original is recorded by the name the workflow passes, never renamed (atrium-project#84, 13 December). Send the name AMČR stores the original under, or none for `original`; do not retry unchanged.",
+      "statuses": [
+        422
+      ]
+    },
     "upstream_unavailable": {
       "description": "A backing service the tool calls (named at the start of `detail`, e.g. LINDAT UDPipe) did not answer after the tool's own retries (HTTP 502): it returned a server error, or refused or dropped the connection. The input is not at fault. Retry later with backoff. A backing service that timed out is a 504 `limit_exceeded` instead.",
       "statuses": [
@@ -2840,6 +2863,6 @@
   },
   "x-atrium-record-schema": {
     "schema_version": "2.0",
-    "sha256": "eb9fc2cce33852ea4cc7fe1736d765b631356b7fa42a887e2a25ed2a8fc60ce9"
+    "sha256": "48d1b4752187d398eb53b98b3f4b9ada244550294a4debaf4a96de26fa4ce155"
   }
 }

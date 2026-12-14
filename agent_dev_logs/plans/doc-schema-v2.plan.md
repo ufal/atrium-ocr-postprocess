@@ -23,6 +23,8 @@
 > issue existed), whose reader for "ATR's JSON or ALTO", D14 merge by decode verdict, `pages[].origin`,
 > `lines[].style.region` and `tables[]` are superseded below._
 
+**Status (2026-12-14)**: 🟡 **ARÚP's answers of 13 December (atrium-project#84), built here (not pushed): `original_name` on `/process`; physical page numbers (tests renumbered, a builder test); `TST<year><seq>` ids for invented gold rows; the drawing contract tested (`vector-plan` docproc); the displayed-page check documented, waiting for the open ATR. The pins move after the hub merges. See DEVLOG 12-14.**
+
 **Status (2026-11-30)**: 🟡 **Prepared for v2.0.1-beta (not pushed): `/build_record` answers 422 for a content limit and for a seed that fails the record schema; `/process` re-raises a content limit; the batch run exits 1 when a requested record is not written; paradata file names with a fragment of the run id. See "Status — 11-30".**
 
 **Status (2026-11-29)**: 🟡 **After the release, the command line aligned with the service once more on record 2.0 and
