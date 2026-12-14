@@ -2618,3 +2618,25 @@ Documentation only; no code, test or configuration change.
 * **Checks:** `check_version.py --tag v2.1.0-beta --require-tag` passes; the fast suite gives 1910 passed, 3 skipped, 2
   xfailed.
 * **Not pushed;** the tag waits for motyc's agreement on atrium-project#77.
+
+## 2026-12-14 — docproc 1.1: one assembled docproc per document (ARUP-CAS/aiscr-docs-pipeline#21, #22)
+
+* **Asked (motyc, 12-13, aiscr-docs-pipeline#17 and #22):** can ocr-postprocess read one assembled file without
+  matching two layouts, keep the figure links, and can a page warning (`possible_caption_loss`) be recovered from the
+  file AMČR receives. **The user (12-14):** move the reader to 1.1; the PRs merge before the cluster checks run.
+* **Built (not pushed):**
+  * `schemas/docproc/1.1/`: the draft at `ad08eb2`, verbatim, digital-convert's flow profile and the draft's
+    example; the release bundle ships the two schemas.
+  * `docproc.py`: a docproc 1.1 is told by its shape (`is_docproc_1_1`), validated (`schema_problems`), its routing
+    checked (every page 1..`pageCount` once, `empty` unlisted, `digital-convert` listed, an unlisted `atr` page is
+    `needs_atr`); every line's `text_source` is its page's route; pages keep their routing and warnings, blocks
+    their `parent`/`children`/`parentBlockId`/`captionBlockId`/`readingOrderRole`, never in the record. The ATR's
+    `bbox_precision` is read as `bboxPrecision` (its derived boxes were read as measured).
+  * `build_record.py`: an assembled docproc is built alone (`assembled_docproc` with a text-layer docproc); the
+    November merge reads digital-convert's 1.1 docproc (`unassembled=True`), its `atr` pages from the routing.
+  * `service/text_api.py` descriptions, `service/openapi.json` re-exported; README, `docs/usage.md`,
+    `service/README.md`.
+* **Q5 answered by a test:** the record carries no warning (no field for it, D27); its paradata name the stored
+  docproc by SHA-512, whose routing holds it (`tests/test_docproc_1_1.py`).
+* **Tests:** the fast lane is green; `tests/test_docproc_1_1.py` (15).
+* **Also:** the hub's shared modules re-vendored (docproc 1.1's page selection, the `docproc-atr` stand-in name).

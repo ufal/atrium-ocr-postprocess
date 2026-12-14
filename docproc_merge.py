@@ -5,7 +5,8 @@ A document with any page digital-convert cannot use goes through the ATR whole, 
 stored but named by its SHA-512 in the builder's paradata (D23). The record keeps the exact lines of
 the text layer where digital-convert could use it (H6, D21), with the layout of the stored docproc (D26):
 
-* **a page digital-convert routed to the ATR** (`needsAtr`) takes the ATR's lines (`text_source: atr`);
+* **a page digital-convert routed to the ATR** (`needsAtr`; in its docproc 1.1, route `atr`, a page it
+  does not list) takes the ATR's lines (`text_source: atr`);
 * **any other page** keeps digital-convert's lines (`text_source: text-layer`, their own box, box
   precision and flags). Each is linked to the ATR block holding the largest share of its box; with no
   overlap, to the nearest block. A nested block wins a tie with its parent (a figure's `.t0` OCR child
@@ -166,7 +167,10 @@ def merge(stored: ReadDocument, text_layer: ReadDocument) -> Tuple[ReadDocument,
     """Merge the stored (ATR) docproc and digital-convert's docproc of a mixed document. Returns the
     merged document, whose lines carry their own `text_source`, and the pages taken from the ATR.
     Raises `DocprocError` (see the module docstring)."""
-    atr_pages = sorted(index for index, page in text_layer.pages.items() if page.needs_atr)
+    if text_layer.assembled:  # digital-convert's docproc 1.1: its `atr` pages are in the routing only
+        atr_pages = sorted(index for index, route in text_layer.routes.items() if route == "atr")
+    else:
+        atr_pages = sorted(index for index, page in text_layer.pages.items() if page.needs_atr)
     if not atr_pages:
         raise DocprocError(
             "not_mixed",

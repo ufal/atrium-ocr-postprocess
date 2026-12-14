@@ -1,0 +1,308 @@
+{
+  "version": "1.1",
+  "pageCount": 6,
+  "metadata": {
+    "routing": {
+      "pages": [
+        {
+          "page": 1,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 2,
+          "route": "atr",
+          "text_layer_verdict": "digital",
+          "forced": true,
+          "forced_reason": "figure_with_limited_text"
+        },
+        {
+          "page": 3,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 4,
+          "route": "atr",
+          "text_layer_verdict": "digital",
+          "forced": true,
+          "forced_reason": "figure_with_limited_text",
+          "warnings": [
+            "possible_caption_loss"
+          ]
+        },
+        {
+          "page": 5,
+          "route": "atr",
+          "text_layer_verdict": "ocr",
+          "forced": true,
+          "forced_reason": "suspected_ocr_layer"
+        },
+        {
+          "page": 6,
+          "route": "empty",
+          "text_layer_verdict": "blank",
+          "forced": false
+        }
+      ]
+    }
+  },
+  "pages": [
+    {
+      "pageNumber": 1,
+      "width": 600,
+      "height": 800,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p1-b0",
+          "type": "paragraph",
+          "bbox": [
+            50,
+            50,
+            420,
+            70
+          ],
+          "readingOrder": 0,
+          "content": "The trench follows the bank.",
+          "lines": [
+            {
+              "text": "The trench follows the bank.",
+              "bbox": [
+                50,
+                50,
+                420,
+                70
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p1-b1",
+          "type": "figure",
+          "bbox": [
+            50,
+            105,
+            500,
+            425
+          ],
+          "readingOrder": 1,
+          "captionBlockId": "p1-b2"
+        },
+        {
+          "id": "p1-b2",
+          "type": "caption",
+          "bbox": [
+            50,
+            440,
+            280,
+            460
+          ],
+          "readingOrder": 2,
+          "content": "Photograph of the trench",
+          "lines": [
+            {
+              "text": "Photograph of the trench",
+              "bbox": [
+                50,
+                440,
+                280,
+                460
+              ],
+              "bboxPrecision": "measured"
+            }
+          ],
+          "readingOrderRole": "caption",
+          "parentBlockId": "p1-b1"
+        }
+      ]
+    },
+    {
+      "pageNumber": 2,
+      "width": 600,
+      "height": 800,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p2-b0",
+          "type": "text",
+          "bbox": [
+            60,
+            85,
+            420,
+            105
+          ],
+          "readingOrder": 0,
+          "content": "Field notes for trench A",
+          "lines": [
+            {
+              "text": "Field notes for trench A",
+              "bbox": [
+                60,
+                85,
+                420,
+                105
+              ],
+              "bboxPrecision": "derived"
+            }
+          ]
+        },
+        {
+          "id": "p2-b1",
+          "type": "footer",
+          "bbox": [
+            286,
+            734,
+            310,
+            750
+          ],
+          "readingOrder": 1,
+          "content": "2",
+          "lines": [
+            {
+              "text": "2",
+              "bbox": [
+                286,
+                734,
+                310,
+                750
+              ],
+              "bboxPrecision": "derived"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 3,
+      "width": 600,
+      "height": 800,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p3-b0",
+          "type": "figure",
+          "bbox": [
+            50,
+            40,
+            550,
+            480
+          ],
+          "readingOrder": 0,
+          "children": [
+            "p3-b1"
+          ]
+        },
+        {
+          "id": "p3-b1",
+          "type": "text",
+          "bbox": [
+            90,
+            130,
+            175,
+            145
+          ],
+          "readingOrder": 1,
+          "content": "Trench A",
+          "lines": [
+            {
+              "text": "Trench A",
+              "bbox": [
+                90,
+                130,
+                175,
+                145
+              ],
+              "bboxPrecision": "measured"
+            }
+          ],
+          "readingOrderRole": "figure-text",
+          "parent": "p3-b0"
+        }
+      ]
+    },
+    {
+      "pageNumber": 4,
+      "width": 600,
+      "height": 800,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p4-b2",
+          "type": "header",
+          "bbox": [
+            55,
+            10,
+            165,
+            25
+          ],
+          "readingOrder": 0,
+          "content": "Survey report",
+          "lines": [
+            {
+              "text": "Survey report",
+              "bbox": [
+                55,
+                10,
+                165,
+                25
+              ],
+              "bboxPrecision": "derived"
+            }
+          ]
+        },
+        {
+          "id": "p4-b0",
+          "type": "figure",
+          "bbox": [
+            50,
+            40,
+            550,
+            480
+          ],
+          "readingOrder": 1
+        }
+      ]
+    },
+    {
+      "pageNumber": 5,
+      "width": 600,
+      "height": 800,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p5-b0",
+          "type": "text",
+          "bbox": [
+            50,
+            60,
+            220,
+            85
+          ],
+          "readingOrder": 0,
+          "content": "Deposit 17",
+          "lines": [
+            {
+              "text": "Deposit 17",
+              "bbox": [
+                50,
+                60,
+                220,
+                85
+              ],
+              "bboxPrecision": "derived"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1380,7 +1380,11 @@ async def score_record(
 async def build_record_endpoint(
     docproc: UploadFile = File(
         ...,
-        description="The stored docproc of the document (`atr/docproc-json`): digital-convert's or the ATR's.",
+        description=(
+            "The stored docproc of the document (`atr/docproc-json`): digital-convert's, the ATR's, or for a mixed "
+            "document the one the pipeline assembled one source per page (docproc 1.1, the draft in "
+            "ARUP-CAS/aiscr-docs-pipeline#21), validated against the vendored draft."
+        ),
         json_schema_extra={"contentMediaType": "application/json"},
     ),
     document_json: UploadFile = File(
@@ -1393,9 +1397,10 @@ async def build_record_endpoint(
     text_layer_docproc: UploadFile = File(
         None,
         description=(
-            "A mixed document only (H6): digital-convert's docproc, whose `needsAtr` pages the ATR read. "
-            "`docproc` is then the ATR's, the stored one; this one is not stored and is named in the "
-            "paradata by its SHA-512 (D23)."
+            "The November path of a mixed document only (H6), until docproc 1.1 is confirmed: digital-convert's "
+            "docproc, whose `atr` pages the ATR read. `docproc` is then the ATR's, the stored one; this one is not "
+            "stored and is named in the paradata by its SHA-512 (D23). Refused with an assembled docproc 1.1 "
+            "(`assembled_docproc`): there is nothing to merge."
         ),
         json_schema_extra={"contentMediaType": "application/json"},
     ),
@@ -1406,13 +1411,15 @@ async def build_record_endpoint(
     """Build the record from docproc (atrium-project#84 §1, D20): ocr-postprocess is the record builder.
 
     One run, one action (`build_record.py`): `source`, `pages`, `lines` and `content` from the docproc,
-    then, with `score`, every line scored as `/score_record` scores it. For a mixed document the ATR's
-    docproc comes with digital-convert's (`text_layer_docproc`): the text layer's exact lines are kept on
-    the pages it could read, each linked to the ATR block that holds it, and the ATR's lines fill the
-    rest (`docproc_merge.py`, H6, D21). A docproc that cannot be read, a page neither in `pages[]` nor
-    routed `empty` (H15), a block whose text could not be read, digital-convert's docproc with pages that
-    need the ATR sent alone (`needs_atr`), and a merge whose two docprocs disagree fail the call (422,
-    `cause` the reader's or the merge's code): nothing partial is returned (D13).
+    then, with `score`, every line scored as `/score_record` scores it. A mixed document's docproc 1.1 is
+    assembled one source per page by the pipeline: each page's lines come from its own source. On the
+    November path the ATR's docproc comes with digital-convert's (`text_layer_docproc`): the text layer's
+    exact lines are kept on the pages it could read, each linked to the ATR block that holds it, and the
+    ATR's lines fill the rest (`docproc_merge.py`, H6, D21). A docproc that cannot be read or does not
+    validate, a gap in its routing, a page neither in `pages[]` nor routed `empty` (H15), a block whose
+    text could not be read, digital-convert's docproc with pages that need the ATR sent alone
+    (`needs_atr`), and a merge whose two docprocs disagree fail the call (422, `cause` the reader's or the
+    merge's code): nothing partial is returned (D13).
     """
     _refuse_if_draining()
     para_logger = ParadataLogger(
