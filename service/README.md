@@ -273,14 +273,17 @@ curl -X POST "http://localhost:8000/build_record" \
   -F "doc_id=CTX000000003"
 ```
 
-* **In:** `docproc` (required): the stored docproc, in the ATR's schema or in digital-convert's (the same schema,
-  with block `lines[]` and the page verdict); `text_layer_docproc` (a mixed document only): digital-convert's
-  docproc, whose `needsAtr` pages the ATR read; `document_json` (optional): the AMČR seed, or a record
+* **In:** `docproc` (required): the stored docproc: docproc 1.1 (the draft in ARUP-CAS/aiscr-docs-pipeline#21;
+  for a mixed document assembled one source per page by the pipeline), or before it the ATR's schema or
+  digital-convert's; `text_layer_docproc` (the November path of a mixed document only): digital-convert's docproc,
+  whose `atr` pages the ATR read; `document_json` (optional): the AMČR seed, or a record
   page-classification already wrote (its page rows must be pages of the original); `doc_id` when no seed is sent;
   `score` (default `true`; `false` builds the record unscored, to inspect what docproc gives).
 * **Read** ([`docproc.py`](../docproc.py)): pages by `pageNumber`, blocks in `readingOrder`, which every block must
-  carry as an integer (a block without one fails the call, 422 `invalid_docproc`). A block's own `lines[]` are its
-  lines, each with its box (`bbox_precision: measured`); otherwise its `content` split at line breaks, each line with
+  carry as an integer (a block without one fails the call, 422 `invalid_docproc`). A docproc 1.1 is validated
+  against the vendored draft, its routing must list every page 1..`pageCount` once, and each line's `text_source`
+  is its page's route. A block's own `lines[]` are its lines, each with its box and its precision (`bboxPrecision`,
+  or the ATR's `bbox_precision`; `measured` when a docproc before 1.1 says none); otherwise its `content` split at line breaks, each line with
   the block's box (`derived`), and a block without a line break is one line. A table gives one line per `cellGrid`
   row, its cells joined by a tab; a table without a grid gives the same rows from its `content`, read as an HTML
   table (one line per `<tr>`) or a pipe table (its separator row dropped), and table markup that yields no row fails
@@ -293,7 +296,7 @@ curl -X POST "http://localhost:8000/build_record" \
   for a language without a two-letter code), each page's
   `quality_score` and `quality_band`, and `quality_summary`, as `/score_record` writes them. A page routed `empty` has
   `content_status: empty` and no score.
-* **A mixed document** ([`docproc_merge.py`](../docproc_merge.py)): a page digital-convert routed to the
+* **A mixed document, the November path** ([`docproc_merge.py`](../docproc_merge.py)): a page digital-convert routed to the
   ATR takes the ATR's lines (`text_source: atr`). Any other page keeps digital-convert's exact lines
   (`text_source: text-layer`), each linked (`block`) to the ATR block holding the largest share of its box, else the
   nearest; a nested block (a figure's `.t0` OCR child) wins over its parent. An ATR block no kept line went to adds
@@ -301,9 +304,10 @@ curl -X POST "http://localhost:8000/build_record" \
   kept, else `atr`.
 * **Refused (`422`, `cause` the reader's or the merge's code), nothing returned:** a docproc that cannot be read
   (`invalid_docproc`, an unknown `coordinateUnit` included), a page neither in `pages[]` nor routed `empty`
-  (`unread_pages`), a block whose text could not be read (`all_engines_failed`), a page flagged `needsAtr` in a
-  docproc sent alone (`needs_atr`), baseline page rows the original does not have (`baseline_pages`), and for a mixed
-  document: no `needsAtr` page in `text_layer_docproc` (`not_mixed`), the two swapped (`docproc_roles`), different
+  (`unread_pages`), a block whose text could not be read (`all_engines_failed`), digital-convert's docproc with a
+  page routed to the ATR sent alone (`needs_atr`), an assembled docproc 1.1 sent with `text_layer_docproc`
+  (`assembled_docproc`), baseline page rows the original does not have (`baseline_pages`), and for a mixed
+  document on the November path: no `atr` page in `text_layer_docproc` (`not_mixed`), the two swapped (`docproc_roles`), different
   pages (`page_mismatch`), forced pages the ATR echoes other than digital-convert's (`forced_mismatch`), a page whose
   unit or size differs beyond 2 pt or 1 % (`coordinate_mismatch`), a text-layer page the ATR has no block on
   (`atr_page_missing`). Both producers measure the displayed page (CropBox, `/Rotate`, UserUnit): digital-convert

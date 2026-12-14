@@ -2,14 +2,33 @@
 
 Since ARÚP's output contract of 12 November 2026 the record is built from docproc, the layout format the
 ATR writes for scanned pages and digital-convert writes for born-digital ones (#84 §1, D20). This module
-reads a docproc document into the pages and lines the record builder (`build_record.py`) writes. It
-reads both the ATR's schema as delivered (#84 comment 1) and digital-convert's, the same schema with
-asks 3 and 13 applied (block `lines[]`, the page verdict).
+reads a docproc document into the pages and lines the record builder (`build_record.py`) writes.
+
+**docproc 1.1** (the draft in ARUP-CAS/aiscr-docs-pipeline#21, pending #22) is told by its shape, not its
+version string (digital-convert wrote "1.1" before the draft): `pageCount`, and every routing entry with
+`text_layer_verdict` and `forced`. Such a docproc is validated against the vendored draft
+(`schemas/docproc/1.1/docproc.schema.json`, or for a document without page geometry its flow profile), and:
+
+* its routing lists every page 1..`pageCount` exactly once; a page routed `empty` is not in `pages[]`,
+  a page routed `digital-convert` is, and a page routed `atr` is the ATR's page. An `atr` page without a
+  page is digital-convert's own docproc, not assembled: `needs_atr` (the pipeline must force the page
+  and assemble the stored docproc, one source per page);
+* every line's `text_source` is its page's route: `text-layer` on a `digital-convert` page, `atr` on an
+  `atr` page. Nothing is matched between two layouts;
+* each page keeps its routing (`route`, `text_layer_verdict`, `forced`, `forced_reason`, `reason`,
+  `warnings` such as `possible_caption_loss`) and each block its links (`parent`, `children`,
+  `parentBlockId`, `captionBlockId`, `readingOrderRole`) on the read document, never in the record (D26,
+  D27): AMČR finds them in the stored docproc, which the record's paradata name by SHA-512.
+
+Before 1.1 it read the ATR's schema as delivered (#84 comment 1) and digital-convert's, the same schema
+with asks 3 and 13 applied (block `lines[]`, the page verdict); it still does, for the November path
+(`docproc_merge.py`).
 
 * **Pages** by `pageNumber` (the record's `page_index`); the page's size and unit become its canvas.
 * **Blocks** in `readingOrder` (dense per page; the schema requires it on every block). A block's
-  `lines[]`, when the producer gives them, are its lines, each with its own box (`bboxPrecision`, else
-  `measured` when it has a box). Otherwise the block's `content` split on line breaks gives the lines,
+  `lines[]`, when the producer gives them, are its lines, each with its own box and its precision
+  (`bboxPrecision`; the ATR's `bbox_precision` read the same; a box without one, before 1.1 only,
+  `measured`). Otherwise the block's `content` split on line breaks gives the lines,
   each with the block's box (`derived`); a block with no line break is one line marked `unit: block`, a
   whole block scored as one unit and kept out of the calibrated statistics (D18 rule 5). Until the ATR
   keeps a break per visual line (ask 7), a heading of one line cannot be told from a paragraph that lost
@@ -38,7 +57,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 try:
@@ -48,6 +69,19 @@ except ImportError:  # no registry vendored, or one from before 2026-11-16 (atri
 
 #: The docproc schema major this reader reads.
 SUPPORTED_MAJOR = 1
+
+#: docproc 1.1's routes (the draft in ARUP-CAS/aiscr-docs-pipeline#21).
+ROUTE_DIGITAL = "digital-convert"
+ROUTE_ATR = "atr"
+ROUTE_EMPTY = "empty"
+#: A line's `text_source` on a page of each route (D25).
+SOURCE_OF_ROUTE = {ROUTE_DIGITAL: "text-layer", ROUTE_ATR: "atr"}
+
+_SCHEMAS = Path(__file__).resolve().parent / "schemas" / "docproc" / "1.1"
+#: The docproc 1.1 draft, verbatim (ARUP-CAS/aiscr-docs-pipeline@ad08eb2), and digital-convert's flow
+#: profile of it (the same without page sizes and block boxes), for a document without page geometry.
+SCHEMA_1_1 = _SCHEMAS / "docproc.schema.json"
+FLOW_SCHEMA_1_1 = _SCHEMAS / "docproc.flow.schema.json"
 
 #: Block types that carry an image, not text (the schema's image class).
 IMAGE_TYPES = frozenset({"image", "figure", "chart", "seal"})
@@ -100,6 +134,14 @@ class ReadBlock:
     bbox: Optional[List[float]]
     reading_order: int
     lines: List[ReadLine] = field(default_factory=list)
+    #: docproc 1.1's links, kept for the reader's callers, never written into the record (D26): a figure's
+    #: text block names its figure (`parent`, `readingOrderRole: figure-text`), a caption its target
+    #: (`parentBlockId`, `readingOrderRole: caption`).
+    parent: Optional[str] = None
+    children: List[str] = field(default_factory=list)
+    parent_block_id: Optional[str] = None
+    caption_block_id: Optional[str] = None
+    reading_order_role: Optional[str] = None
 
 
 @dataclass
@@ -116,6 +158,13 @@ class ReadPage:
     blocks: List[ReadBlock] = field(default_factory=list)
     needs_atr: bool = False
     text_layer: Optional[str] = None
+    #: docproc 1.1's routing of the page (D27): kept on the read document, never in the record.
+    route: Optional[str] = None
+    text_layer_verdict: Optional[str] = None
+    forced: bool = False
+    forced_reason: Optional[str] = None
+    reason: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -134,11 +183,17 @@ class ReadDocument:
     #: `page_index` → `forced_reason` for every routing entry with `forced: true`: the pages the ATR was
     #: forced to read, as it echoes them (D27, ask 5). Empty when the producer echoes none.
     forced: Dict[int, Optional[str]] = field(default_factory=dict)
+    #: A docproc 1.1 (its shape, `is_docproc_1_1`): every line carries its page's `text_source`.
+    assembled: bool = False
+    #: `page_index` → its page warnings (docproc 1.1 routing `warnings`), for every page with one.
+    warnings: Dict[int, List[str]] = field(default_factory=dict)
 
     @property
     def text_source(self) -> str:
         """Where the lines' text came from (D25): the ATR's docproc is `atr`; digital-convert's, of a
         born-digital format, is `text-layer` — the file's own text, a text-only input's included."""
+        if self.assembled:
+            return "text-layer" if ROUTE_DIGITAL in self.routes.values() else "atr"
         if (self.producer or "").startswith(ATR_PIPELINE):
             return "atr"
         if self.source_format in DIGITAL_FORMATS:
@@ -369,7 +424,7 @@ def _block_lines(block: Dict[str, Any], page: int) -> List[ReadLine]:
             if not isinstance(row, dict) or not str(row.get("text") or "").strip():
                 continue
             line_box = _box(row.get("bbox"))
-            stated = row.get("bboxPrecision")
+            stated = row.get("bboxPrecision", row.get("bbox_precision"))  # the ATR's spelling, until 1.1
             if line_box is None:
                 line_precision = "absent"
             elif stated in ("measured", "derived"):
@@ -404,12 +459,91 @@ def _block_lines(block: Dict[str, Any], page: int) -> List[ReadLine]:
     ]
 
 
-def read_docproc(data: Dict[str, Any]) -> ReadDocument:
+def is_docproc_1_1(data: Any) -> bool:
+    """Whether `data` has docproc 1.1's shape: `pageCount`, and every routing entry with
+    `text_layer_verdict` and `forced` (the version string alone does not tell: digital-convert wrote
+    "1.1" before the draft)."""
+    if not isinstance(data, dict) or "pageCount" not in data:
+        return False
+    rows = ((data.get("metadata") or {}).get("routing") or {}).get("pages")
+    return bool(rows) and all(isinstance(r, dict) and "text_layer_verdict" in r and "forced" in r for r in rows)
+
+
+def _has_geometry(data: Dict[str, Any]) -> bool:
+    return all(
+        isinstance(page, dict)
+        and page.get("width")
+        and page.get("height")
+        and all(isinstance(b, dict) and "bbox" in b for b in page.get("blocks") or [])
+        for page in data.get("pages") or []
+    )
+
+
+@lru_cache(maxsize=2)
+def _validator(path: str):
+    import json  # noqa: PLC0415
+
+    import jsonschema  # noqa: PLC0415  (requirements: the gate never passes without it)
+
+    return jsonschema.Draft202012Validator(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def schema_problems(data: Dict[str, Any]) -> List[str]:
+    """A docproc 1.1's problems against the draft (or, without page geometry, its flow profile)."""
+    schema = SCHEMA_1_1 if _has_geometry(data) else FLOW_SCHEMA_1_1
+    return [
+        f"{'/'.join(str(p) for p in error.absolute_path) or '(root)'}: {error.message[:160]}"
+        for error in sorted(_validator(str(schema)).iter_errors(data), key=lambda e: list(e.absolute_path))
+    ]
+
+
+def _routing_1_1(data: Dict[str, Any], pages: Dict[int, "ReadPage"], unassembled: bool) -> Dict[int, Dict[str, Any]]:
+    """docproc 1.1's routing, checked (see the module docstring): `page_index` → its entry."""
+    count = data["pageCount"]
+    rows = [r for r in data["metadata"]["routing"]["pages"]]
+    numbers = [r["page"] for r in rows]
+    if sorted(numbers) != list(range(1, count + 1)):
+        raise DocprocError(
+            "invalid_docproc",
+            f"the routing lists pages {sorted(numbers)}, not each of 1..{count} (pageCount) once",
+        )
+    outside = sorted(n for n in pages if not 1 <= n <= count)
+    if outside:
+        raise DocprocError("invalid_docproc", f"page(s) {outside} are outside 1..{count} (pageCount)")
+    by_page = {r["page"]: r for r in rows}
+    listed_empty = sorted(n for n, r in by_page.items() if r["route"] == ROUTE_EMPTY and n in pages)
+    if listed_empty:
+        raise DocprocError("invalid_docproc", f"page(s) {listed_empty} are routed empty but listed in pages[] (H15)")
+    unread = sorted(n for n, r in by_page.items() if r["route"] == ROUTE_DIGITAL and n not in pages)
+    if unread:
+        raise DocprocError(
+            "unread_pages",
+            f"page(s) {unread} are routed digital-convert but not in pages[]: the record would be partial",
+        )
+    waiting = sorted(n for n, r in by_page.items() if r["route"] == ROUTE_ATR and n not in pages)
+    if waiting and not unassembled:
+        raise DocprocError(
+            "needs_atr",
+            f"page(s) {waiting} are routed to the ATR but the docproc holds no page of theirs: digital-convert's own "
+            "docproc, not assembled. The pipeline forces those pages and stores one docproc, one source per page "
+            "(docproc 1.1)",
+        )
+    return by_page
+
+
+def read_docproc(data: Dict[str, Any], unassembled: bool = False) -> ReadDocument:
     """Read a docproc document (see the module docstring). Raises `DocprocError` for a docproc of
     another major, a block whose text could not be read, a page that is neither listed nor routed
-    `empty` (H15), a block without an integer `readingOrder`, or a table whose markup gives no row."""
+    `empty` (H15), a block without an integer `readingOrder`, or a table whose markup gives no row; for a
+    docproc 1.1 also one that does not validate, a gap in its routing, and an `atr` page without a page
+    (`needs_atr`) unless `unassembled` (digital-convert's own docproc, read for the November merge)."""
     if not isinstance(data, dict):
         raise DocprocError("invalid_docproc", "a docproc document is a JSON object")
+    assembled = is_docproc_1_1(data)
+    if assembled:
+        found = schema_problems(data)
+        if found:
+            raise DocprocError("invalid_docproc", "docproc 1.1 does not validate: " + "; ".join(found[:3]))
     version = str(data.get("version") or "")
     try:
         major = int(version.split(".")[0])
@@ -449,10 +583,47 @@ def read_docproc(data: Dict[str, Any]) -> ReadDocument:
                     bbox=_box(block.get("bbox")),
                     reading_order=order,
                     lines=lines,
+                    parent=block.get("parent"),
+                    children=[str(c) for c in block.get("children") or []],
+                    parent_block_id=block.get("parentBlockId"),
+                    caption_block_id=block.get("captionBlockId"),
+                    reading_order_role=block.get("readingOrderRole"),
                 )
             )
             page.lines.extend(lines)
         pages[index] = page
+
+    if assembled:
+        by_page = _routing_1_1(data, pages, unassembled)
+        warnings: Dict[int, List[str]] = {}
+        for index, row in by_page.items():
+            page = pages.get(index)
+            if row.get("warnings"):
+                warnings[index] = [str(w) for w in row["warnings"]]
+            if page is None:
+                continue
+            page.route = row["route"]
+            page.text_layer_verdict = row["text_layer_verdict"]
+            page.forced = row["forced"] is True
+            page.forced_reason = row.get("forced_reason")
+            page.reason = row.get("reason")
+            page.warnings = list(warnings.get(index, []))
+            page.needs_atr = row["route"] == ROUTE_ATR
+            page.text_layer = row["text_layer_verdict"]
+            for line in page.lines:
+                line.text_source = SOURCE_OF_ROUTE[row["route"]]
+        return ReadDocument(
+            version=version,
+            source_format=None,
+            producer=None,
+            language=_language(data.get("documentLanguage")),
+            page_count=int(data["pageCount"]),
+            pages=pages,
+            routes={n: str(r["route"]) for n, r in by_page.items()},
+            forced={n: r.get("forced_reason") for n, r in by_page.items() if r["forced"] is True},
+            assembled=True,
+            warnings=warnings,
+        )
 
     routes: Dict[int, str] = {}
     forced: Dict[int, Optional[str]] = {}
