@@ -14,8 +14,9 @@ the text layer where digital-convert could use it (H6, D21), with the layout of 
   to, else the block of the line before it (else after it);
 * **an ATR block that no kept line went to** — figure OCR, a scanned insert, text the layer lacks — adds
   its own lines (`text_source: atr`);
-* **the order** is the stored docproc's (H8): the ATR's blocks in `readingOrder`, and digital-convert's
-  order within a block.
+* **the order** is the stored docproc's (H8): the ATR's blocks in the reader's page order (`readingOrder`,
+  footnotes after the body, a caption next to its target; `docproc.py`), and digital-convert's order
+  within a block.
 
 What fails the job (D13, H9), raised as `docproc.DocprocError`:
 
@@ -151,7 +152,7 @@ def _text_layer_page(index: int, atr: Optional[ReadPage], layer: ReadPage) -> Li
     for line, block in zip(layer.lines, links, strict=True):
         kept.setdefault(block.id, []).extend(_relabel([line], "text-layer", block=block.id))
     out: List[ReadLine] = []
-    for block in sorted(blocks, key=lambda b: b.reading_order):
+    for block in blocks:  # the reader's order (docproc.py, ocr-postprocess#14)
         if block.id in kept:
             out.extend(kept[block.id])
         else:
