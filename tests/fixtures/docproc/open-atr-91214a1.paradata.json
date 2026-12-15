@@ -1,0 +1,183 @@
+{
+  "@context": [
+    "https://w3id.org/ro/crate/1.1/context",
+    {
+      "wfrun": "https://w3id.org/ro/terms/workflow-run#"
+    }
+  ],
+  "@graph": [
+    {
+      "@id": "#atr-run",
+      "@type": "CreateAction",
+      "name": "ATR: document layout and text",
+      "agent": {
+        "@id": "#atr-service",
+        "@type": "SoftwareApplication",
+        "name": "aiscr-atr",
+        "softwareVersion": "0.1.0.dev0"
+      },
+      "instrument": [
+        {
+          "@id": "#component-00-assembler",
+          "@type": "SoftwareApplication",
+          "name": "docproc",
+          "softwareVersion": "0.1.0.dev0",
+          "additionalType": "assembler",
+          "wfrun:parameters": {
+            "contract_version": "1.1"
+          }
+        },
+        {
+          "@id": "#component-01-language",
+          "@type": "SoftwareApplication",
+          "name": "fake",
+          "softwareVersion": "0",
+          "additionalType": "language"
+        },
+        {
+          "@id": "#component-02-layout",
+          "@type": "SoftwareApplication",
+          "name": "fake",
+          "softwareVersion": "0",
+          "additionalType": "layout"
+        },
+        {
+          "@id": "#component-03-layout_refiner",
+          "@type": "SoftwareApplication",
+          "name": "overlaps",
+          "softwareVersion": "0.1.0.dev0",
+          "additionalType": "layout_refiner",
+          "wfrun:parameters": {
+            "contained": 0.85,
+            "merge": 0.25,
+            "min_size_pt": 1.0
+          }
+        },
+        {
+          "@id": "#component-04-page_source",
+          "@type": "SoftwareApplication",
+          "name": "pdfium",
+          "softwareVersion": "pypdfium2 5.15.2, pdfium 159.0.8149.0@sourcebuild-toolchained",
+          "additionalType": "page_source",
+          "license": "BSD-3-Clause",
+          "wfrun:parameters": {
+            "default_image_dpi": 300.0,
+            "max_image_pixels": 600000000
+          }
+        },
+        {
+          "@id": "#component-05-reading_order",
+          "@type": "SoftwareApplication",
+          "name": "xycut",
+          "softwareVersion": "0.1.0.dev0",
+          "additionalType": "reading_order",
+          "wfrun:parameters": {
+            "min_gap_pt": 3.0,
+            "sections": true
+          }
+        },
+        {
+          "@id": "#component-06-renderer",
+          "@type": "SoftwareApplication",
+          "name": "pdfium",
+          "softwareVersion": "pypdfium2 5.15.2, pdfium 159.0.8149.0@sourcebuild-toolchained",
+          "additionalType": "renderer",
+          "license": "BSD-3-Clause",
+          "wfrun:parameters": {
+            "grayscale": false
+          }
+        },
+        {
+          "@id": "#component-07-router",
+          "@type": "SoftwareApplication",
+          "name": "rules",
+          "softwareVersion": "0.1.0.dev0",
+          "additionalType": "router"
+        },
+        {
+          "@id": "#component-08-text_assigner",
+          "@type": "SoftwareApplication",
+          "name": "overlap",
+          "softwareVersion": "0.1.0.dev0",
+          "additionalType": "text_assigner",
+          "wfrun:parameters": {
+            "min_overlap": 0.5
+          }
+        },
+        {
+          "@id": "#component-09-text_layer",
+          "@type": "SoftwareApplication",
+          "name": "pdfium",
+          "softwareVersion": "pypdfium2 5.15.2, pdfium 159.0.8149.0@sourcebuild-toolchained",
+          "additionalType": "text_layer",
+          "license": "BSD-3-Clause"
+        },
+        {
+          "@id": "#component-10-text_layer_judge",
+          "@type": "SoftwareApplication",
+          "name": "rules",
+          "softwareVersion": "0.1.0.dev0",
+          "additionalType": "text_layer_judge",
+          "wfrun:parameters": {
+            "min_chars": 80,
+            "max_bad_char_ratio": 0.05,
+            "ocr_invisible_ratio": 0.8,
+            "ocr_image_coverage": 0.5,
+            "max_mojibake_ratio": 0.02,
+            "max_single_letter_ratio": 0.35,
+            "max_long_word_ratio": 0.08,
+            "long_word_len": 25,
+            "max_implausible_ratio": 0.25,
+            "max_symbol_ratio": 0.2
+          }
+        },
+        {
+          "@id": "#component-11-recognizer",
+          "@type": "SoftwareApplication",
+          "name": "fake",
+          "softwareVersion": "0",
+          "additionalType": "recognizer"
+        },
+        {
+          "@id": "#component-12-recognizer",
+          "@type": "SoftwareApplication",
+          "name": "fake",
+          "softwareVersion": "0",
+          "additionalType": "recognizer"
+        }
+      ],
+      "object": [
+        {
+          "@id": "#source",
+          "@type": "File",
+          "name": "invented.pdf"
+        }
+      ],
+      "result": [
+        {
+          "@id": "#result",
+          "@type": "File",
+          "additionalType": "atr/docproc-json",
+          "encodingFormat": "application/json",
+          "contentSize": 3162,
+          "sha512": "1d90d3c41508cc2b8301047d1e8b48557479a9ad5796582209479f9bfe075c6c6c05d87b09e706e576db6e6c70ffdfce369c9cc8dfd061154c9c03fa79e4beae",
+          "conformsTo": "atr/docproc-json 1.1"
+        }
+      ],
+      "actionStatus": "CompletedActionStatus",
+      "startTime": "2026-12-15T15:36:45+00:00",
+      "endTime": "2026-12-15T15:36:45+00:00",
+      "wfrun:summary": {
+        "pages": 2,
+        "routes": {
+          "forced": 1,
+          "digital": 1
+        },
+        "forced_pages": {
+          "1": "no_text_layer"
+        },
+        "recognized_blocks": 4
+      }
+    }
+  ]
+}
