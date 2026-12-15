@@ -2648,3 +2648,18 @@ Documentation only; no code, test or configuration change.
   `<repository>/tree/<sha>`, any other development version its repository. The cluster run of 15 December had named
   the ATR's dev build and the hub's assemble step by release pages that do not exist. No logic of this tool changes.
 * **Not pushed;** the hub pins move with the copies once the hub commit exists.
+
+## 2026-12-15 (second round) — before v2.1.0-beta: the ATR's run in the job crate
+
+* **Re-vendored from the hub:** `atrium_paradata.py`, `atrium_rocrate.py` and `tests/test_atrium_rocrate.py`.
+  `atrium_rocrate.py --job-add-atr CRATE --atr-output FILE [--atr-stored] [--original-sha512 HEX]` adds the open
+  ATR's run to a document's job crate from the ATR's own RO-Crate (`atrium_paradata.atr_run_record`): the ATR and
+  its components with their own licences, a dated run, the original by name and SHA-512, and the exact bytes it
+  wrote as `atr/docproc-json` (stored) or `docproc-atr` (not stored). The stored docproc's paradata no longer name
+  an "unidentified" ATR run (aiscr-docs-pipeline#13).
+* **Release row:** `CONTRIBUTING.md`'s `v2.1.0-beta` row names the docproc 1.1 and ATR work.
+* **The open ATR's own output pinned:** `tests/fixtures/docproc/open-atr-91214a1.docproc.json` and `.paradata.json`,
+  written by aiscr-atr at `91214a1` (its fake layout and recognizers, an invented two-page PDF). `tests/test_open_atr.py`:
+  its routes and keys are not the draft's, it is read page by page with the ATR's box precision, its HTML table
+  and its grid-less text-layer table give lines, the record validates, and its run converts for the job crate.
+* **Not pushed;** the hub pins move with the copies once the hub commit exists.
