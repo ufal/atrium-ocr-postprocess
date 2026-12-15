@@ -25,8 +25,15 @@ with asks 3 and 13 applied (block `lines[]`, the page verdict); it still does, f
 (`docproc_merge.py`).
 
 * **Pages** by `pageNumber` (the record's `page_index`); the page's size and unit become its canvas.
-* **Blocks** in `readingOrder` (dense per page; the schema requires it on every block). A block's
-  `lines[]`, when the producer gives them, are its lines, each with its own box and its precision
+* **Blocks** in the order a person reads the page (#14, `_page_order`): `readingOrder` (dense per page;
+  the schema requires it on every block), with three moves taken from docproc 1.1's links. A figure's
+  text (`parent`, the `.t0` block) comes right after its figure. A caption (`parentBlockId`) sits next to
+  the figure or table it captions, on the side its box is on (else the side its `readingOrder` gives). A
+  footnote, a sidebar or a pull quote (`readingOrderRole`, or a `footnote` block without a role, as
+  digital-convert writes it) comes after the body, before the page's closing footer. Headers and footers
+  keep their place; `type` decides the order only. `continuedFrom`/`continuedTo` are not read: neither
+  producer writes them (aiscr-docs-pipeline#17), so a block continued on the next page is two passages.
+  A block's `lines[]`, when the producer gives them, are its lines, each with its own box and its precision
   (`bboxPrecision`; the ATR's `bbox_precision` read the same; a box without one, before 1.1 only,
   `measured`). Otherwise the block's `content` split on line breaks gives the lines,
   each with the block's box (`derived`); a block with no line break is one line marked `unit: block`, a
@@ -42,7 +49,9 @@ with asks 3 and 13 applied (block `lines[]`, the page verdict); it still does, f
 * **Failures fail the job** (D13): a block flagged `all_engines_failed` (its text could not be read), a
   page of the original that is neither in `pages[]` nor routed `empty` (H15), a `coordinateUnit`
   other than `pt` or `px` (D28), a block whose `readingOrder` is missing or not an integer (it would
-  otherwise sort anywhere), and a table whose markup gives no row with a cell (`invalid_docproc`).
+  otherwise sort anywhere), a link (`parent`, `children`, `parentBlockId`, `captionBlockId`) that names
+  no block of its page, more than one, or its own block, blocks linked in a cycle, and a table whose
+  markup gives no row with a cell (`invalid_docproc`).
 * **The page's blocks** are kept too, each with its box, reading order and lines, so that the merge of a
   mixed document (`docproc_merge.py`, H6) can link digital-convert's lines to the ATR's blocks.
 
@@ -85,6 +94,11 @@ FLOW_SCHEMA_1_1 = _SCHEMAS / "docproc.flow.schema.json"
 
 #: Block types that carry an image, not text (the schema's image class).
 IMAGE_TYPES = frozenset({"image", "figure", "chart", "seal"})
+
+#: `readingOrderRole` values of a block read after the page's body (docproc 1.1's roles, less `caption` and
+#: `figure-text`, which stay with the block they belong to). A `footnote` block without a role is one too:
+#: digital-convert writes the type alone, the ATR both (ocr-postprocess#14).
+OUT_OF_FLOW_ROLES = frozenset({"footnote", "sidebar", "pull_quote"})
 
 #: The ATR's producer id (`pipeline`), with or without its cloud-fallback variant.
 ATR_PIPELINE = "pipeline-e2e"
@@ -248,6 +262,96 @@ def _reading_order(block: Dict[str, Any], page: int) -> int:
     else:
         stated = f"{value!r} is not an integer"
     raise DocprocError("invalid_docproc", f"page {page} block {block.get('id') or '(no id)'}: readingOrder {stated}")
+
+
+def _out_of_flow(block: Dict[str, Any]) -> bool:
+    role = block.get("readingOrderRole")
+    return role in OUT_OF_FLOW_ROLES if role is not None else block.get("type") == "footnote"
+
+
+def _above(caption: Dict[str, Any], target: Dict[str, Any], orders: Dict[int, int]) -> bool:
+    """Whether a caption is read before its target: by the boxes when both have one (the caption's middle
+    above the target's), else by `readingOrder`. digital-convert numbers a page's figures after its text,
+    so a caption under a figure has the lower `readingOrder`."""
+    caption_box, target_box = _box(caption.get("bbox")), _box(target.get("bbox"))
+    if caption_box is not None and target_box is not None:
+        return caption_box[1] + caption_box[3] < target_box[1] + target_box[3]
+    return orders[id(caption)] < orders[id(target)]
+
+
+def _page_order(blocks: List[Dict[str, Any]], orders: List[int], page: int) -> List[Dict[str, Any]]:
+    """A page's blocks in the order a person reads them (ocr-postprocess#14), from `readingOrder` and
+    docproc 1.1's links:
+
+    * a nested block (`parent`: a figure's text, `.t0`) right after the block it belongs to, then its own
+      nested blocks;
+    * a caption (`parentBlockId`) next to the figure or table it captions, on the side it is on;
+    * a footnote, a sidebar or a pull quote (`OUT_OF_FLOW_ROLES`, or a `footnote` block without a role),
+      with what belongs to it, after the page's body and before its closing `footer` blocks;
+    * every other block, a header or footer included, where `readingOrder` puts it.
+
+    A `parent`, `children`, `parentBlockId` or `captionBlockId` that names no block of the page, more
+    than one, or its own block, and blocks linked in a cycle, fail the build (`invalid_docproc`)."""
+    order_of = {id(block): order for order, block in zip(orders, blocks, strict=True)}
+    ranked = sorted(blocks, key=lambda block: order_of[id(block)])
+    by_id: Dict[str, List[Dict[str, Any]]] = {}
+    for block in ranked:
+        by_id.setdefault(str(block.get("id") or ""), []).append(block)
+
+    def target(block: Dict[str, Any], key: str, value: Any) -> Dict[str, Any]:
+        named = by_id.get(value, []) if isinstance(value, str) and value else []
+        where = f"page {page} block {block.get('id') or '(no id)'}: {key} {value!r}"
+        if len(named) != 1:
+            found = f"{len(named)} blocks" if named else "no block"
+            raise DocprocError("invalid_docproc", f"{where} names {found} of its page")
+        if named[0] is block:
+            raise DocprocError("invalid_docproc", f"{where} names the block itself")
+        return named[0]
+
+    nested: Dict[int, List[Dict[str, Any]]] = {}
+    captions: Dict[int, List[Dict[str, Any]]] = {}
+    top: List[Dict[str, Any]] = []
+    for block in ranked:
+        for child in block.get("children") or []:
+            target(block, "children", child)
+        if block.get("captionBlockId") is not None:
+            target(block, "captionBlockId", block["captionBlockId"])
+        if block.get("parent") is not None:
+            nested.setdefault(id(target(block, "parent", block["parent"])), []).append(block)
+        elif block.get("parentBlockId") is not None:
+            captions.setdefault(id(target(block, "parentBlockId", block["parentBlockId"])), []).append(block)
+        else:
+            top.append(block)
+
+    def unit(block: Dict[str, Any]) -> List[Dict[str, Any]]:
+        own = captions.get(id(block), [])
+        before = [caption for caption in own if _above(caption, block, order_of)]
+        after = [caption for caption in own if not _above(caption, block, order_of)]
+        out: List[Dict[str, Any]] = []
+        for caption in before:
+            out.extend(unit(caption))
+        out.append(block)
+        for child in nested.get(id(block), []):
+            out.extend(unit(child))
+        for caption in after:
+            out.extend(unit(caption))
+        return out
+
+    body = [block for block in top if not _out_of_flow(block)]
+    aside = [block for block in top if _out_of_flow(block)]
+    closing = len(body)
+    while closing and body[closing - 1].get("type") == "footer":
+        closing -= 1
+    ordered = [block for head in body[:closing] + aside + body[closing:] for block in unit(head)]
+    if len(ordered) != len(ranked):
+        placed = {id(block) for block in ordered}
+        cycle = [str(block.get("id") or "(no id)") for block in ranked if id(block) not in placed]
+        raise DocprocError(
+            "invalid_docproc",
+            f"page {page} block(s) {cycle}: linked in a cycle (parent, parentBlockId), they belong to no block "
+            "the page reads",
+        )
+    return ordered
 
 
 #: A tag of an HTML table's structure: such a table's `content` is read as HTML.
@@ -534,7 +638,8 @@ def _routing_1_1(data: Dict[str, Any], pages: Dict[int, "ReadPage"], unassembled
 def read_docproc(data: Dict[str, Any], unassembled: bool = False) -> ReadDocument:
     """Read a docproc document (see the module docstring). Raises `DocprocError` for a docproc of
     another major, a block whose text could not be read, a page that is neither listed nor routed
-    `empty` (H15), a block without an integer `readingOrder`, or a table whose markup gives no row; for a
+    `empty` (H15), a block without an integer `readingOrder`, a broken block link, or a table whose markup
+    gives no row; for a
     docproc 1.1 also one that does not validate, a gap in its routing, and an `atr` page without a page
     (`needs_atr`) unless `unassembled` (digital-convert's own docproc, read for the November merge)."""
     if not isinstance(data, dict):
@@ -574,7 +679,9 @@ def read_docproc(data: Dict[str, Any], unassembled: bool = False) -> ReadDocumen
         )
         blocks = [b for b in raw.get("blocks") or [] if isinstance(b, dict)]
         orders = [_reading_order(block, index) for block in blocks]  # every block checked before any is read
-        for order, block in sorted(zip(orders, blocks, strict=True), key=lambda pair: pair[0]):
+        order_of = {id(block): order for order, block in zip(orders, blocks, strict=True)}
+        for block in _page_order(blocks, orders, index):
+            order = order_of[id(block)]
             lines = _block_lines(block, index)
             page.blocks.append(
                 ReadBlock(

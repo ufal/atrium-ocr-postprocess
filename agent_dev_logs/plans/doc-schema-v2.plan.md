@@ -88,7 +88,7 @@ Only what this repository writes; the full table is the hub plan's.
    `text_formats.json_text_lines()`: no geometry, no order) and text; `TextPage` has no geometry. The new reader
    follows #84's comment 1:
    - pages by `pageNumber` → `page_index`; blocks in `readingOrder` (dense per page), `readingOrderRole` kept for
-     the order of footnotes and sidebars; LayoutReader is not run (the order is given);
+     the order of footnotes and sidebars (_built 12-15, #14: docproc 1.1's roles and links_); LayoutReader is not run (the order is given);
    - a block's `lines[]` when docproc has them (digital-convert's; Ronald's ask 13), each with its box and box
      precision; otherwise the block's `content` split on line breaks, each line with the block's box and
      `bbox_precision: derived` — and, when the ATR keeps no line breaks, the block as one unit, marked (rule 5;

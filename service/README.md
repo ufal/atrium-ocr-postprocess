@@ -280,7 +280,11 @@ curl -X POST "http://localhost:8000/build_record" \
   page-classification already wrote (its page rows must be pages of the original); `doc_id` when no seed is sent;
   `score` (default `true`; `false` builds the record unscored, to inspect what docproc gives).
 * **Read** ([`docproc.py`](../docproc.py)): pages by `pageNumber`, blocks in `readingOrder`, which every block must
-  carry as an integer (a block without one fails the call, 422 `invalid_docproc`). A docproc 1.1 is validated
+  carry as an integer (a block without one fails the call, 422 `invalid_docproc`). Three blocks move: a figure's
+  text (`parent`) comes right after its figure, a caption (`parentBlockId`) next to its figure or table, on the side
+  it is on, and footnotes, sidebars and pull quotes (`readingOrderRole`, or a `footnote` block) after the page's body,
+  before its closing footer. A link that names no block of its page, or blocks linked in a cycle, fail the call
+  (`invalid_docproc`). A docproc 1.1 is validated
   against the vendored draft, its routing must list every page 1..`pageCount` once, and each line's `text_source`
   is its page's route. A block's own `lines[]` are its lines, each with its box and its precision (`bboxPrecision`,
   or the ATR's `bbox_precision`; `measured` when a docproc before 1.1 says none); otherwise its `content` split at line breaks, each line with
