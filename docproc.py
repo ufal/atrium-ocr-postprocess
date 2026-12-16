@@ -103,7 +103,8 @@ OUT_OF_FLOW_ROLES = frozenset({"footnote", "sidebar", "pull_quote"})
 #: The ATR's producer id (`pipeline`), with or without its cloud-fallback variant.
 ATR_PIPELINE = "pipeline-e2e"
 
-#: The units a page's boxes may be in (D28): `pt` (1/72 inch x userUnit), `px` only where no PDF size is known.
+#: The units a page's boxes may be in (D28): `pt` (points, the page's userUnit already applied, as the docproc 1.1
+#: draft says), `px` only where no PDF size is known.
 COORDINATE_UNITS = frozenset({"pt", "px"})
 
 #: `sourceFormat` values of a born-digital original (digital-convert's): PDF, the office documents and
@@ -499,12 +500,13 @@ def _table_content_rows(content: str, page: int, block_id: str) -> List[str]:
 
 
 def _grid_rows(grid: Any) -> Optional[List[str]]:
-    """A table's `cellGrid` rows, each its cells joined by a tab; None when the grid gives no row with
-    text, so that the table's `content` is read instead."""
+    """A table's `cellGrid` rows, each its cells joined by a tab, a cell on one line (`_cell_text`: the
+    ATR's grid keeps a cell's line breaks); None when the grid gives no row with text, so that the
+    table's `content` is read instead."""
     if not isinstance(grid, dict):
         return None
     texts = [
-        "\t".join(str(cell.get("text") or "") for cell in row.get("cells") or [] if isinstance(cell, dict))
+        "\t".join(_cell_text(str(cell.get("text") or "")) for cell in row.get("cells") or [] if isinstance(cell, dict))
         for row in grid.get("rows") or []
         if isinstance(row, dict)
     ]

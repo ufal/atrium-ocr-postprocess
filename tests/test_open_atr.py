@@ -57,6 +57,19 @@ def test_it_is_read_page_by_page_with_the_atrs_box_precision():
     assert len([line for line in page2 if line.block == "p2-b1"]) == 3, "a table without a grid: its own lines"
 
 
+def test_a_grid_cell_with_a_line_break_is_one_line():
+    """The chain run of 2026-12-16 (CTX202200566, the ATR's docproc stored whole): a `cellGrid` cell of the
+    open ATR kept its line break, the row became a line with `\\n`, and scoring refused it ("predict processes
+    one line at a time"). A cell is one line; a tab inside it cannot split the row either."""
+    data = json.loads(_atr_bytes())
+    table = next(b for p in data["pages"] for b in p["blocks"] if b.get("cellGrid"))
+    table["cellGrid"]["rows"][0]["cells"][0]["text"] = "Sonda\nč.\t1"
+    page = read_docproc(data).pages[int(table["id"].split("-")[0][1:])]
+    texts = [line.text for line in page.lines if line.block == table["id"]]
+    assert "Sonda č. 1\tNálezy" in texts
+    assert not any("\n" in text for text in texts)
+
+
 def test_the_record_builds_from_it_and_validates(tmp_path):
     run = ParadataLogger(program="ocr-postprocess", config={}, paradata_dir=None)
     built = build_record.build(_atr_bytes(), str(tmp_path), seed=copy.deepcopy(SEED), logger=run)
