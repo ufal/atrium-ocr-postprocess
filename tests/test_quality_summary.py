@@ -110,7 +110,7 @@ def test_score_record_returns_the_summary(classifier):  # noqa: F811
 def test_the_summary_is_deterministic_and_ignores_other_blocks(tmp_path):
     record = _digital_record()
     doc_id = _write(tmp_path, record)
-    rows = {"lines": [{"page": "i", "line": 1, "categ": "Clear", "quality_score": 0.9}]}
+    rows = {"lines": [{"page": "1", "line": 1, "categ": "Clear", "quality_score": 0.9}]}
     first = json.loads(Path(document_hook.write_scores(str(tmp_path), doc_id, **rows)).read_text())
     second = json.loads(Path(document_hook.write_scores(str(tmp_path), doc_id, **rows)).read_text())
     assert first["quality_summary"] == second["quality_summary"]

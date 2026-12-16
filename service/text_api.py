@@ -63,10 +63,13 @@ for _bootstrap_path in (_repo_root, _current_dir):
 # `atrium_service` is the shared ATRIUM meta-contract helper (§4), byte-identical
 # across every service and enforced by para-drift.reusable.yml.
 from atrium_service import (  # noqa: E402
+    JOB_PART_DESCRIPTION,
+    ORIGINAL_NAME_DESCRIPTION,
     AtriumDocument,
     AtriumHTTPError,
     CreateAction,
     InfoBase,
+    JobCrate,
     LimitNote,
     ServiceState,
     add_cors,
@@ -76,7 +79,10 @@ from atrium_service import (  # noqa: E402
     attach_openapi_contract,
     build_info,
     error_responses,
+    job_with_action,
     operation_id,
+    parse_job_part,
+    parse_original_name,
     parse_record_part,
     read_tool_version,
     read_upload_bounded,
@@ -345,6 +351,13 @@ class AltoPage(BaseModel):
     needs_atr_reason: Optional[str] = Field(description="Why the page needs the ATR; null when it does not.")
 
 
+#: What a response's `paradata_job` is (atrium-project#84 Q23).
+_JOB_OUT_DESC = (
+    "Only when the request sent `paradata_job`: the document's job crate with this call's run added to "
+    "ocr-postprocess's block; every other block is as it was sent. Pass it to the next step."
+)
+
+
 class ProcessResponse(BaseModel):
     """The classified lines of one upload, and its record when one was sent."""
 
@@ -385,10 +398,11 @@ class ProcessResponse(BaseModel):
     paradata: Optional[CreateAction] = Field(
         description=(
             "The call's provenance (paradata 3.0, atrium-project#84): its Process Run Crate `CreateAction`. "
-            "`object` names the upload (`original`) and the record read, `result` the record written with the "
+            "`object` names the upload (by `original_name`, else `original`) and the record read, `result` the record written with the "
             "blocks and fields written, each by SHA-512. The record carries no run data."
         ),
     )
+    paradata_job: Optional[JobCrate] = Field(None, description=_JOB_OUT_DESC)
 
 
 class ScoredLine(AltoLine):
@@ -439,6 +453,7 @@ class BuildRecordResponse(BaseModel):
             "blocks and fields written, each by SHA-512."
         )
     )
+    paradata_job: Optional[JobCrate] = Field(None, description=_JOB_OUT_DESC)
 
 
 class ScoreRecordResponse(BaseModel):
@@ -462,6 +477,7 @@ class ScoreRecordResponse(BaseModel):
             "The call's provenance (paradata 3.0): its `CreateAction`, naming the record read and written by SHA-512."
         )
     )
+    paradata_job: Optional[JobCrate] = Field(None, description=_JOB_OUT_DESC)
 
 
 class AltoInfo(InfoBase):
@@ -880,7 +896,7 @@ async def info() -> Dict[str, Any]:
     response_model=None,
     responses={
         200: {"model": ProcessResponse, "description": "The classified lines, and the record when one was sent."},
-        **error_responses(413, 415, 501, 503),
+        **error_responses(409, 413, 415, 501, 503),
     },
 )
 async def process_document(
@@ -936,6 +952,10 @@ async def process_document(
             "baseline. Ignored when a record is sent (it always comes back)."
         ),
     ),
+    paradata_job: UploadFile = File(
+        None, description=JOB_PART_DESCRIPTION, json_schema_extra={"contentMediaType": "application/json"}
+    ),
+    original_name: Optional[str] = Form(None, description=ORIGINAL_NAME_DESCRIPTION),
 ) -> JSONResponse:
     """
     Upload an ALTO XML, plain-text or generic JSON file — or (#31) any other text-bearing
@@ -967,7 +987,7 @@ async def process_document(
     in, `document_json_out` out — still work and are deprecated in the spec.
 
     Record schema 2.0 (atrium-project#84): the record carries no run data; the call's
-    `paradata` name the upload (`original`) and the record read and written, by SHA-512. The
+    `paradata` name the upload (by `original_name`) and the record read and written, by SHA-512. The
     pipeline builds records from docproc (`/build_record`); this endpoint stays for batch and
     research inputs (ALTO, text, documents).
 
@@ -979,7 +999,12 @@ async def process_document(
     `sym_count`, `upper_count`, `repeated_count`, `ldl_fuses`, `gibberish`, `word_weird`),
     `quality_score`, `categ` (`Clear`, `Noisy`, `Trash`, `Non-text`, `Empty`), and on a paged
     upload `page_index` and `page` (the label).
+
+    The paradata name the upload by `original_name`, the workflow's name for the original
+    (`original` without one; 422 `invalid_original_name` for one that cannot be; atrium-project#84,
+    13 December).
     """
+    source_name = parse_original_name(original_name)
     if not file.filename:
         raise HTTPException(status_code=422, detail="Filename is missing from the upload.")
     if not file.content_type:
@@ -1035,7 +1060,7 @@ async def process_document(
     upload_mb = MAX_UPLOAD.get()
     content = await read_upload_bounded(file, upload_mb, "File")
     # What the call read, by content (the action's `object`), taken before `content` is dropped.
-    para_logger.add_input(ORIGINAL_DISTRIBUTION, content, media_type=file.content_type)
+    para_logger.add_input(source_name, content, media_type=file.content_type)
     upload_sha512 = hashlib.sha512(content).hexdigest()
 
     # The record, read before any model runs so a record that cannot be opened is refused
@@ -1064,6 +1089,7 @@ async def process_document(
                 detail="Send the record as `document_json` or as `document_record` (deprecated), not both.",
             )
         record_bytes, record_key, record = raw, key, parsed
+    job = await _read_job_part(paradata_job)
 
     with tempfile.NamedTemporaryFile(delete=False, suffix=_temp_suffix(file.filename)) as tmp:
         tmp.write(content)
@@ -1202,6 +1228,8 @@ async def process_document(
         para_logger.log_document_success()
         para_logger.finalize()
         result["paradata"] = _run_action(para_logger)
+        if job is not None:
+            result["paradata_job"] = job_with_action(job, result["paradata"])
         return JSONResponse(content=_record_names(result))
 
     except (HTTPException, LimitExceeded, ContentLimitError):
@@ -1231,7 +1259,7 @@ _SCORE_RECORD_HELP = (
     response_model=None,
     responses={
         200: {"model": ScoreRecordResponse, "description": "The scored lines and the record."},
-        **error_responses(413, 503),
+        **error_responses(409, 413, 503),
     },
 )
 async def score_record(
@@ -1244,6 +1272,9 @@ async def score_record(
             "Optional: score only these pages, by the record's own page keys, comma-separated (e.g. `i,ii,3`). "
             "Empty (the default): every page. A key the record does not have is refused (422)."
         ),
+    ),
+    paradata_job: UploadFile = File(
+        None, description=JOB_PART_DESCRIPTION, json_schema_extra={"contentMediaType": "application/json"}
     ),
 ) -> JSONResponse:
     """Score a record's lines with the common line-quality model (atrium-digital-convert#4 W3).
@@ -1275,6 +1306,7 @@ async def score_record(
     doc_id = str(record.get("doc_id") or "").strip()
     if not doc_id:
         raise AtriumHTTPError(422, "The record has no doc_id.", reason="invalid_record")
+    job = await _read_job_part(paradata_job)
 
     try:
         selection = select_lines(record, parse_pages(pages))
@@ -1325,6 +1357,8 @@ async def score_record(
         para_logger.log_document_success()
         para_logger.finalize()
         result["paradata"] = _run_action(para_logger)
+        if job is not None:
+            result["paradata_job"] = job_with_action(job, result["paradata"])
         return JSONResponse(content=result)
     except (HTTPException, LimitExceeded, ContentLimitError):
         # ContentLimitError: a line the model cannot score whole fails the call as 422 `limit_exceeded`
@@ -1340,13 +1374,17 @@ async def score_record(
     response_model=None,
     responses={
         200: {"model": BuildRecordResponse, "description": "The record built from docproc."},
-        **error_responses(413, 503),
+        **error_responses(409, 413, 503),
     },
 )
 async def build_record_endpoint(
     docproc: UploadFile = File(
         ...,
-        description="The stored docproc of the document (`atr/docproc-json`): digital-convert's or the ATR's.",
+        description=(
+            "The stored docproc of the document (`atr/docproc-json`): digital-convert's, the ATR's, or for a mixed "
+            "document the one the pipeline assembled one source per page (docproc 1.1, the draft in "
+            "ARUP-CAS/aiscr-docs-pipeline#21), validated against the vendored draft."
+        ),
         json_schema_extra={"contentMediaType": "application/json"},
     ),
     document_json: UploadFile = File(
@@ -1359,23 +1397,29 @@ async def build_record_endpoint(
     text_layer_docproc: UploadFile = File(
         None,
         description=(
-            "A mixed document only (H6): digital-convert's docproc, whose `needsAtr` pages the ATR read. "
-            "`docproc` is then the ATR's, the stored one; this one is not stored and is named in the "
-            "paradata by its SHA-512 (D23)."
+            "The November path of a mixed document only (H6), until docproc 1.1 is confirmed: digital-convert's "
+            "docproc, whose `atr` pages the ATR read. `docproc` is then the ATR's, the stored one; this one is not "
+            "stored and is named in the paradata by its SHA-512 (D23). Refused with an assembled docproc 1.1 "
+            "(`assembled_docproc`): there is nothing to merge."
         ),
         json_schema_extra={"contentMediaType": "application/json"},
+    ),
+    paradata_job: UploadFile = File(
+        None, description=JOB_PART_DESCRIPTION, json_schema_extra={"contentMediaType": "application/json"}
     ),
 ) -> JSONResponse:
     """Build the record from docproc (atrium-project#84 §1, D20): ocr-postprocess is the record builder.
 
     One run, one action (`build_record.py`): `source`, `pages`, `lines` and `content` from the docproc,
-    then, with `score`, every line scored as `/score_record` scores it. For a mixed document the ATR's
-    docproc comes with digital-convert's (`text_layer_docproc`): the text layer's exact lines are kept on
-    the pages it could read, each linked to the ATR block that holds it, and the ATR's lines fill the
-    rest (`docproc_merge.py`, H6, D21). A docproc that cannot be read, a page neither in `pages[]` nor
-    routed `empty` (H15), a block whose text could not be read, digital-convert's docproc with pages that
-    need the ATR sent alone (`needs_atr`), and a merge whose two docprocs disagree fail the call (422,
-    `cause` the reader's or the merge's code): nothing partial is returned (D13).
+    then, with `score`, every line scored as `/score_record` scores it. A mixed document's docproc 1.1 is
+    assembled one source per page by the pipeline: each page's lines come from its own source. On the
+    November path the ATR's docproc comes with digital-convert's (`text_layer_docproc`): the text layer's
+    exact lines are kept on the pages it could read, each linked to the ATR block that holds it, and the
+    ATR's lines fill the rest (`docproc_merge.py`, H6, D21). A docproc that cannot be read or does not
+    validate, a gap in its routing, a page neither in `pages[]` nor routed `empty` (H15), a block whose
+    text could not be read, digital-convert's docproc with pages that need the ATR sent alone
+    (`needs_atr`), and a merge whose two docprocs disagree fail the call (422, `cause` the reader's or the
+    merge's code): nothing partial is returned (D13).
     """
     _refuse_if_draining()
     para_logger = ParadataLogger(
@@ -1396,6 +1440,7 @@ async def build_record_endpoint(
         seed = parse_record_part(seed_data, "document_json")
         if seed is None:
             seed_data = None
+    job = await _read_job_part(paradata_job)
     notes = LimitNotes()
     classify = (lambda texts: text_manager.classify_line_texts(texts, notes)) if score else None
     with tempfile.TemporaryDirectory() as work:
@@ -1433,15 +1478,25 @@ async def build_record_endpoint(
     para_logger.note_limits(notes)
     para_logger.log_document_success()
     para_logger.finalize()
-    return JSONResponse(
-        content={
-            "type": "record",
-            "doc_id": record["doc_id"],
-            "document_json": record,
-            "limits_applied": notes.as_list(),
-            "paradata": _run_action(para_logger),
-        }
-    )
+    answer: Dict[str, Any] = {
+        "type": "record",
+        "doc_id": record["doc_id"],
+        "document_json": record,
+        "limits_applied": notes.as_list(),
+        "paradata": _run_action(para_logger),
+    }
+    if job is not None:
+        answer["paradata_job"] = job_with_action(job, answer["paradata"])
+    return JSONResponse(content=answer)
+
+
+async def _read_job_part(part: Optional[UploadFile]) -> Optional[Dict[str, Any]]:
+    """The document's job crate a request carries (atrium-project#84 Q23), read and checked before any
+    model runs, or None. Bounded like the upload; one that is not a job crate is refused, 422
+    `invalid_paradata_job`."""
+    if part is None:
+        return None
+    return parse_job_part(await read_upload_bounded(part, MAX_UPLOAD.get(), "paradata_job"))
 
 
 #: The reader kind of each non-document task type, for its default origin and media type.
@@ -1466,13 +1521,9 @@ def _upload_source(task_type: str, result: Dict[str, Any], filename: str, sha512
     return {"sha512": sha512, "filename": filename, "media_type": media_type or None, "origin": origin or None}
 
 
-#: The upload's distribution name. AMČR's name for the original is open (atrium-project#84, Q11).
-ORIGINAL_DISTRIBUTION = "original"
-
-
 def _run_action(run: ParadataLogger) -> Dict[str, Any]:
     """The call's CreateAction (paradata 3.0, atrium-project#84), from the run's paradata: `object`
-    the upload (`original`) and the record read, `result` the record written with its blocks and
+    the upload (by `original_name`, else `original`) and the record read, `result` the record written with its blocks and
     fields, each by SHA-512. The classified lines are the answer, not a stored output: not named."""
     if run.record is None:
         run.finalize()

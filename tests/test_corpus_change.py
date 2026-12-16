@@ -105,12 +105,12 @@ def test_group_key_is_casefolded_and_punctuation_free():
 @pytest.fixture
 def trees(tmp_path: Path) -> dict[str, Path]:
     base, arm = tmp_path / "base", tmp_path / "arm"
-    _write_doc(base / "arup" / "CTX200100001.csv", [("Clear", 1, 1, "ARCHAIA", 0), ("Noisy", 1, 2, "IV-2", 0)])
-    _write_doc(arm / "arup" / "CTX200100001.csv", [("Noisy", 1, 1, "ARCHAIA", 0), ("Trash", 1, 2, "IV-2", 1)])
-    _write_doc(base / "arup" / "CTX195000002.csv", [("Clear", 1, 1, "vrstva", 0)])
-    _write_doc(arm / "arup" / "CTX195000002.csv", [("Clear", 1, 1, "vrstva", 0)])
-    _write_doc(base / "arub" / "MTX199900003.csv", [("Clear", 2, 5, "Literatuia", 0)])
-    _write_doc(arm / "arub" / "MTX199900003.csv", [("Noisy", 2, 5, "Literatuia", 0)])
+    _write_doc(base / "arup" / "TST200100001.csv", [("Clear", 1, 1, "ARCHAIA", 0), ("Noisy", 1, 2, "IV-2", 0)])
+    _write_doc(arm / "arup" / "TST200100001.csv", [("Noisy", 1, 1, "ARCHAIA", 0), ("Trash", 1, 2, "IV-2", 1)])
+    _write_doc(base / "arup" / "TST195000002.csv", [("Clear", 1, 1, "vrstva", 0)])
+    _write_doc(arm / "arup" / "TST195000002.csv", [("Clear", 1, 1, "vrstva", 0)])
+    _write_doc(base / "arub" / "TST199900003.csv", [("Clear", 2, 5, "Literatuia", 0)])
+    _write_doc(arm / "arub" / "TST199900003.csv", [("Noisy", 2, 5, "Literatuia", 0)])
     return {"base": base, "arm": arm, "out": tmp_path / "out"}
 
 
@@ -147,35 +147,35 @@ def test_diff_counts_transitions_flags_and_touched_documents(trees):
     assert ov["by_decade"]["2000"] == {"Clear->Noisy": 1, "Noisy->Trash": 1}
     changes = _read_csv(trees["out"] / "d_changes.csv")
     assert {(c["collection"], c["doc"], c["line_num"], c["from"], c["to"]) for c in changes} == {
-        ("arup", "CTX200100001", "1", "Clear", "Noisy"),
-        ("arup", "CTX200100001", "2", "Noisy", "Trash"),
-        ("arub", "MTX199900003", "5", "Clear", "Noisy"),
+        ("arup", "TST200100001", "1", "Clear", "Noisy"),
+        ("arup", "TST200100001", "2", "Noisy", "Trash"),
+        ("arub", "TST199900003", "5", "Clear", "Noisy"),
     }
     touched = (trees["out"] / "d_touched.tsv").read_text(encoding="utf-8").splitlines()
-    assert touched == ["arub\tMTX199900003.csv", "arup\tCTX200100001.csv"]
+    assert touched == ["arub\tTST199900003.csv", "arup\tTST200100001.csv"]
 
 
 def test_diff_refuses_a_missing_arm_document_unless_subset(trees):
-    (trees["arm"] / "arup" / "CTX195000002.csv").unlink()
+    (trees["arm"] / "arup" / "TST195000002.csv").unlink()
     assert _diff(trees) == 2
     assert _diff(trees, "--subset") == 0
 
 
 def test_diff_refuses_an_arm_document_the_base_lacks(trees):
-    _write_doc(trees["arm"] / "arub" / "MTX200000099.csv", [("Clear", 1, 1, "x", 0)])
+    _write_doc(trees["arm"] / "arub" / "TST200000099.csv", [("Clear", 1, 1, "x", 0)])
     assert _diff(trees, "--subset") == 2
 
 
 def test_diff_expect_list_must_match_the_arm(trees, tmp_path):
     names = tmp_path / "arup.txt"
-    names.write_text("CTX200100001.csv\n", encoding="utf-8")
+    names.write_text("TST200100001.csv\n", encoding="utf-8")
     assert _diff(trees, "--subset", "--expect-list", "arup", str(names)) == 2
-    names.write_text("CTX200100001.csv\nCTX195000002.csv\n", encoding="utf-8")
+    names.write_text("TST200100001.csv\nTST195000002.csv\n", encoding="utf-8")
     assert _diff(trees, "--subset", "--expect-list", "arup", str(names)) == 0
 
 
 def test_diff_refuses_lines_that_do_not_pair(trees):
-    _write_doc(trees["arm"] / "arub" / "MTX199900003.csv", [("Noisy", 2, 6, "Literatuia", 0)])
+    _write_doc(trees["arm"] / "arub" / "TST199900003.csv", [("Noisy", 2, 6, "Literatuia", 0)])
     assert _diff(trees) == 2
 
 
@@ -374,7 +374,7 @@ for p in sorted(Path(a.input_dir).glob('*.csv')):
 def corpus(tmp_path: Path) -> dict[str, Path]:
     src = tmp_path / "in"
     for i in range(7):
-        _write_doc(src / f"CTX20010000{i}.csv", [("Clear", 1, 1, f"line {i}", 0)])
+        _write_doc(src / f"TST20010000{i}.csv", [("Clear", 1, 1, f"line {i}", 0)])
     runner = tmp_path / "fake_runner.py"
     runner.write_text(_FAKE_RUNNER, encoding="utf-8")
     return {"in": src, "out": tmp_path / "out", "work": tmp_path / "work", "runner": runner}
@@ -412,39 +412,39 @@ def test_recat_shards_with_file_symlinks_and_completes(corpus):
 
 def test_recat_resumes_and_clears_stray_parts(corpus):
     corpus["out"].mkdir(parents=True)
-    (corpus["out"] / "CTX200100000.csv").write_text("already here\n", encoding="utf-8")
-    (corpus["out"] / "CTX200100001.csv.part").write_text("half", encoding="utf-8")
+    (corpus["out"] / "TST200100000.csv").write_text("already here\n", encoding="utf-8")
+    (corpus["out"] / "TST200100001.csv.part").write_text("half", encoding="utf-8")
     assert _recat(corpus) == 0
-    assert (corpus["out"] / "CTX200100000.csv").read_text(encoding="utf-8") == "already here\n"
+    assert (corpus["out"] / "TST200100000.csv").read_text(encoding="utf-8") == "already here\n"
     assert not list(corpus["out"].glob("*.part"))
     linked = [p.name for d in (corpus["work"] / "shards").iterdir() for p in d.iterdir()]
-    assert "CTX200100000.csv" not in linked and len(linked) == 6
+    assert "TST200100000.csv" not in linked and len(linked) == 6
 
 
 def test_recat_check_lines_redoes_a_short_output(corpus):
     corpus["out"].mkdir(parents=True)
-    (corpus["out"] / "CTX200100000.csv").write_text("", encoding="utf-8")
+    (corpus["out"] / "TST200100000.csv").write_text("", encoding="utf-8")
     assert _recat(corpus, "--check-lines") == 0
-    assert (corpus["out"] / "CTX200100000.csv").read_text(encoding="utf-8").count("\n") == 2
+    assert (corpus["out"] / "TST200100000.csv").read_text(encoding="utf-8").count("\n") == 2
 
 
 def test_recat_fails_when_a_document_has_no_output(corpus):
-    assert _recat(corpus, "--override", "SKIP=CTX200100004.csv") == 1
-    assert (corpus["work"] / "missing.txt").read_text(encoding="utf-8") == "CTX200100004.csv\n"
+    assert _recat(corpus, "--override", "SKIP=TST200100004.csv") == 1
+    assert (corpus["work"] / "missing.txt").read_text(encoding="utf-8") == "TST200100004.csv\n"
 
 
 def test_recat_only_restricts_and_refuses_unknown_names(corpus, tmp_path):
     names = tmp_path / "only.txt"
-    names.write_text("CTX200100002.csv\n", encoding="utf-8")
+    names.write_text("TST200100002.csv\n", encoding="utf-8")
     assert _recat(corpus, "--only", str(names)) == 0
-    assert [p.name for p in corpus["out"].glob("*.csv")] == ["CTX200100002.csv"]
-    names.write_text("CTX299999999.csv\n", encoding="utf-8")
+    assert [p.name for p in corpus["out"].glob("*.csv")] == ["TST200100002.csv"]
+    names.write_text("TST299999999.csv\n", encoding="utf-8")
     assert _recat(corpus, "--only", str(names)) == 2
 
 
 def test_sample_is_seeded_and_respects_the_exclusion(corpus, tmp_path):
     excl = tmp_path / "touched.txt"
-    excl.write_text("CTX200100000.csv\nCTX200100001.csv\n", encoding="utf-8")
+    excl.write_text("TST200100000.csv\nTST200100001.csv\n", encoding="utf-8")
     outs = []
     for i in range(2):
         out = tmp_path / f"s{i}.txt"
@@ -452,7 +452,7 @@ def test_sample_is_seeded_and_respects_the_exclusion(corpus, tmp_path):
         assert cc.main([*argv, "--fraction", "0.5", "--min", "1", "--seed", "3", "--out", str(out)]) == 0
         outs.append(out.read_text(encoding="utf-8").split())
     assert outs[0] == outs[1] and len(outs[0]) == 2
-    assert not {"CTX200100000.csv", "CTX200100001.csv"} & set(outs[0])
+    assert not {"TST200100000.csv", "TST200100001.csv"} & set(outs[0])
 
 
 # ---------------------------------------------------------------------------
@@ -478,22 +478,22 @@ def _fake_categorise(frame, constants):
 def reach_inputs(tmp_path: Path) -> dict[str, Path]:
     arup, arub = tmp_path / "arup", tmp_path / "arub"
     _write_doc(
-        arup / "CTX200100001.csv",
+        arup / "TST200100001.csv",
         [("Clear", 1, 1, "xyzzy", 0), ("Clear", 1, 2, "Archaia Brno", 0), ("Noisy", 2, 1, "xqq", 0)],
     )
-    _write_doc(arup / "CTX200100002.csv", [("Clear", 1, 1, "nothing moves", 0)])
-    _write_doc(arub / "CTX199900003.csv", [("Noisy", 3, 7, "xkcd", 0)])
-    (arub / "CTX199900004.csv").write_text("categ,file,text\nClear,CTX199900004,no locators\n", encoding="utf-8")
+    _write_doc(arup / "TST200100002.csv", [("Clear", 1, 1, "nothing moves", 0)])
+    _write_doc(arub / "TST199900003.csv", [("Noisy", 3, 7, "xkcd", 0)])
+    (arub / "TST199900004.csv").write_text("categ,file,text\nClear,TST199900004,no locators\n", encoding="utf-8")
     fields = ["file", "page_num", "line_num", "gold_categ"]
     labels = _write_sheet(
         tmp_path / "labels.csv",
         fields,
         [
-            {"file": "CTX200100001", "page_num": "1", "line_num": "1", "gold_categ": "Trash"},  # fixed
-            {"file": "CTX200100001", "page_num": "2", "line_num": "1", "gold_categ": "Noisy"},  # broken
-            {"file": "CTX199900003", "page_num": "3.0", "line_num": "7", "gold_categ": "Clear"},  # neither, loss +1
-            {"file": "CTX200100002", "page_num": "1", "line_num": "1", "gold_categ": "Clear"},  # does not move
-            {"file": "CTX209900009", "page_num": "1", "line_num": "1", "gold_categ": "Clear"},  # in no input
+            {"file": "TST200100001", "page_num": "1", "line_num": "1", "gold_categ": "Trash"},  # fixed
+            {"file": "TST200100001", "page_num": "2", "line_num": "1", "gold_categ": "Noisy"},  # broken
+            {"file": "TST199900003", "page_num": "3.0", "line_num": "7", "gold_categ": "Clear"},  # neither, loss +1
+            {"file": "TST200100002", "page_num": "1", "line_num": "1", "gold_categ": "Clear"},  # does not move
+            {"file": "TST209900009", "page_num": "1", "line_num": "1", "gold_categ": "Clear"},  # in no input
         ],
     )
     return {"arup": arup, "arub": arub, "labels": labels, "out": tmp_path / "out" / "16r"}
@@ -514,7 +514,7 @@ def test_reach_writes_the_diff_format_and_scores_every_changed_line(reach_inputs
         "--pair", "arm", "base",
         "--labels", "gold", str(reach_inputs["labels"]),
         "--expect-docs", "4",
-        "--expect-unreadable", "CTX199900004.csv",
+        "--expect-unreadable", "TST199900004.csv",
         "--workers", "1",
     )  # fmt: skip
     assert rc == 0
@@ -523,15 +523,15 @@ def test_reach_writes_the_diff_format_and_scores_every_changed_line(reach_inputs
     assert list(rows[0]) == list(cc.CHANGE_FIELDS)
     got = {(r["collection"], r["doc"], r["decade"], r["page_num"], r["line_num"], r["from"], r["to"]) for r in rows}
     assert got == {
-        ("arup", "CTX200100001", "2000", "1", "1", "Clear", "Trash"),
-        ("arup", "CTX200100001", "2000", "2", "1", "Noisy", "Trash"),
-        ("arub", "CTX199900003", "1990", "3", "7", "Noisy", "Trash"),
+        ("arup", "TST200100001", "2000", "1", "1", "Clear", "Trash"),
+        ("arup", "TST200100001", "2000", "2", "1", "Noisy", "Trash"),
+        ("arub", "TST199900003", "1990", "3", "7", "Noisy", "Trash"),
     }
     assert {r["pp_arm"] for r in rows} == {"pp_page_context"} and {r["pp_base"] for r in rows} == {""}
 
     summary = json.loads(Path(f"{out}_summary.json").read_text(encoding="utf-8"))
     assert (summary["documents"], summary["documents_read"], summary["lines_read"]) == (4, 3, 5)
-    assert list(summary["unreadable"]) == ["CTX199900004.csv"]
+    assert list(summary["unreadable"]) == ["TST199900004.csv"]
     assert summary["labels"] == {"gold": {"keys": 5, "resolved": 4}}
     fwd, back = summary["pairs"]["base->arm"], summary["pairs"]["arm->base"]
     assert fwd["changed_lines"] == 3 and fwd["changed_documents"] == 2
@@ -543,10 +543,10 @@ def test_reach_writes_the_diff_format_and_scores_every_changed_line(reach_inputs
 
     per_doc = _read_csv_tsv(Path(f"{out}_labelled.tsv"))
     assert {(r["pair"], r["doc"], r["fixed"], r["broken"], r["clear_loss_delta"]) for r in per_doc} == {
-        ("base->arm", "CTX200100001", "1", "1", "0"),
-        ("base->arm", "CTX199900003", "0", "0", "1"),
-        ("arm->base", "CTX200100001", "1", "1", "0"),
-        ("arm->base", "CTX199900003", "0", "0", "-1"),
+        ("base->arm", "TST200100001", "1", "1", "0"),
+        ("base->arm", "TST199900003", "0", "0", "1"),
+        ("arm->base", "TST200100001", "1", "1", "0"),
+        ("arm->base", "TST199900003", "0", "0", "-1"),
     }
 
     # score and pack read reach's output as they read diff's.
@@ -576,10 +576,10 @@ def test_reach_fails_on_unexpected_documents(reach_inputs, monkeypatch, capsys):
     monkeypatch.setattr(cc, "_categorise", _fake_categorise)
     assert _reach(reach_inputs, "--pair", "base", "arm", "--workers", "1") == 3  # the locator-less one
     assert "could not be re-scored" in capsys.readouterr().err
-    unread = ("--expect-unreadable", "CTX199900004.csv", "CTX200100002.csv")
+    unread = ("--expect-unreadable", "TST199900004.csv", "TST200100002.csv")
     assert _reach(reach_inputs, "--pair", "base", "arm", "--workers", "1", *unread) == 3  # one of them reads
     assert _reach(reach_inputs, "--pair", "base", "arm", "--workers", "1", "--expect-docs", "5") == 3
-    dup = reach_inputs["arub"] / "CTX200100002.csv"
+    dup = reach_inputs["arub"] / "TST200100002.csv"
     _write_doc(dup, [("Clear", 1, 1, "same name, other collection", 0)])
     assert _reach(reach_inputs, "--pair", "base", "arm", "--workers", "1") == 2
     assert "is in both" in capsys.readouterr().err
@@ -642,15 +642,15 @@ def test_reach_pages_publish_scores_bands_flips_and_labelled_pages(reach_inputs,
         reach_inputs,
         "--pair", "base", "arm",
         "--labels", "gold", str(reach_inputs["labels"]),
-        "--expect-unreadable", "CTX199900004.csv",
+        "--expect-unreadable", "TST199900004.csv",
         "--page-ref", "base", "--page-min-labelled", "1", "--page-min-coverage", "0.5",
         "--workers", "1",
     )  # fmt: skip
     assert rc == 0
     out = reach_inputs["out"]
     ref = {(r["doc"], r["page_num"]): r for r in _read_gz(Path(f"{out}_pages_base.csv.gz"))}
-    assert set(ref) == {("CTX200100001", "1"), ("CTX200100001", "2"), ("CTX200100002", "1"), ("CTX199900003", "3")}
-    p1 = ref[("CTX200100001", "1")]
+    assert set(ref) == {("TST200100001", "1"), ("TST200100001", "2"), ("TST200100002", "1"), ("TST199900003", "3")}
+    p1 = ref[("TST200100001", "1")]
     assert (p1["lines"], p1["clear"], p1["batch_score"], p1["service_score"], p1["band"]) == (
         "2",
         "2",
@@ -658,16 +658,16 @@ def test_reach_pages_publish_scores_bands_flips_and_labelled_pages(reach_inputs,
         "0.9000",
         "Clear",
     )
-    assert ref[("CTX199900003", "3")]["band"] == "Noisy" and ref[("CTX199900003", "3")]["collection"] == "arub"
+    assert ref[("TST199900003", "3")]["band"] == "Noisy" and ref[("TST199900003", "3")]["collection"] == "arub"
 
     changed = {(r["doc"], r["page_num"]): r for r in _read_gz(Path(f"{out}_base__arm_pages.csv.gz"))}
-    assert set(changed) == {("CTX200100001", "1"), ("CTX200100001", "2"), ("CTX199900003", "3")}
+    assert set(changed) == {("TST200100001", "1"), ("TST200100001", "2"), ("TST199900003", "3")}
     # One of two Clear lines to Trash: the batch score keeps its Clear line, the service score averages both.
-    c1 = changed[("CTX200100001", "1")]
+    c1 = changed[("TST200100001", "1")]
     assert (c1["band_ref"], c1["band_arm"], c1["batch_arm"], c1["service_arm"], c1["d_clear"], c1["d_trash"]) == (
         "Clear", "Clear", "0.9000", "0.6000", "-1", "1"
     )  # fmt: skip
-    assert changed[("CTX200100001", "2")]["batch_arm"] == ""  # no text line left on the page
+    assert changed[("TST200100001", "2")]["batch_arm"] == ""  # no text line left on the page
 
     pages = json.loads(Path(f"{out}_summary.json").read_text(encoding="utf-8"))["pages"]
     assert pages["arms"]["base"]["pages"] == 4 and pages["arms"]["base"]["bands"] == {"Clear": 2, "Noisy": 2}
@@ -799,20 +799,20 @@ def test_reach_pages_match_aggregate_stat_on_the_real_engine(tmp_path):
 
 
 def test_recat_expect_missing_is_not_attempted_and_not_a_failure(corpus):
-    assert _recat(corpus, "--expect-missing", "CTX200100004.csv") == 0
-    assert not (corpus["out"] / "CTX200100004.csv").exists()
+    assert _recat(corpus, "--expect-missing", "TST200100004.csv") == 0
+    assert not (corpus["out"] / "TST200100004.csv").exists()
     linked = [p.name for d in (corpus["work"] / "shards").iterdir() for p in d.iterdir()]
-    assert "CTX200100004.csv" not in linked
-    assert _recat(corpus, "--expect-missing", "CTX299999999.csv") == 2
+    assert "TST200100004.csv" not in linked
+    assert _recat(corpus, "--expect-missing", "TST299999999.csv") == 2
 
 
 def test_diff_skip_and_summary_only(trees):
     for side in ("base", "arm"):
-        (trees[side] / "arub" / "CTX198500001.csv").write_text("categ,file,text\nClear,x,y\n", encoding="utf-8")
+        (trees[side] / "arub" / "TST198500001.csv").write_text("categ,file,text\nClear,x,y\n", encoding="utf-8")
     assert _diff(trees) == 2
-    assert _diff(trees, "--skip", "CTX198500001.csv", "--summary-only", "--verify") == 0
+    assert _diff(trees, "--skip", "TST198500001.csv", "--summary-only", "--verify") == 0
     summary = json.loads((trees["out"] / "d_summary.json").read_text(encoding="utf-8"))
-    assert summary["skipped"] == ["CTX198500001.csv"] and summary["changes_written"] is False
+    assert summary["skipped"] == ["TST198500001.csv"] and summary["changes_written"] is False
     assert summary["overall"]["changed_lines"] == 3 and summary["verify"]["agree"] is True
     assert _read_csv(trees["out"] / "d_changes.csv") == []
 
@@ -835,7 +835,7 @@ def _write_scored(path: Path, rows: list[tuple]) -> None:
 
 def test_diff_pages_compare_what_each_page_publishes(tmp_path):
     base, arm = tmp_path / "base", tmp_path / "arm"
-    doc = "CTX200100001.csv"
+    doc = "TST200100001.csv"
     # page 1: Clear -> Noisy (a tie for Clear becomes Noisy; the batch score falls by 0.10);
     # page 2: no text line (no band, no batch score), unchanged; page 3: its one Noisy line goes to Trash.
     _write_scored(
@@ -849,7 +849,7 @@ def test_diff_pages_compare_what_each_page_publishes(tmp_path):
          ("Non-text", 0.0, 2, 2), ("Trash", 0.3, 3, 1)],
     )  # fmt: skip
     for side in (base, arm):
-        _write_scored(side / "arub" / "MTX199900003.csv", [("Clear", 0.95, 1, 1), ("Clear", 0.95, 1, 2)])
+        _write_scored(side / "arub" / "TST199900003.csv", [("Clear", 0.95, 1, 1), ("Clear", 0.95, 1, 2)])
     out = tmp_path / "out" / "d"
     argv = ["diff", "--pair", "arup", str(base / "arup"), str(arm / "arup"), "--pair", "arub", str(base / "arub")]
     assert (
@@ -919,8 +919,8 @@ def test_diff_pages_of_a_rescored_tree_are_reachs_pages(tmp_path):
 
 def _key_diff(tmp_path: Path, base_rows: list[tuple], arm_rows: list[tuple], *extra: str) -> tuple[int, dict]:
     base, arm, out = tmp_path / "base", tmp_path / "arm", tmp_path / "out" / "d"
-    _write_scored(base / "CTX200100001.csv", base_rows)
-    _write_scored(arm / "CTX200100001.csv", arm_rows)
+    _write_scored(base / "TST200100001.csv", base_rows)
+    _write_scored(arm / "TST200100001.csv", arm_rows)
     argv = ["diff", "--pair", "arup", str(base), str(arm), "--workers", "1", "--verify", "--out-prefix", str(out)]
     rc = cc.main([*argv, *extra])
     return rc, json.loads(Path(f"{out}_summary.json").read_text(encoding="utf-8"))

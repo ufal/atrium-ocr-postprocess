@@ -100,7 +100,7 @@ jobs:
       contents: read
       packages: write
       security-events: write
-    uses: ufal/atrium-project/.github/workflows/docker-tool.reusable.yml@0ba471dfb305c6fc035687923c138d2b57433bd5  # v1
+    uses: ufal/atrium-project/.github/workflows/docker-tool.reusable.yml@616abc14603d649f090ce5aa4091292f8d7286a0  # v1
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
@@ -165,7 +165,11 @@ jobs:
           # build_record.py's command line loads the models through score_record.py.
           # lang_codes.py: record_scoring.py states a line's language as ISO 639-1 with it
           # (atrium-project#84, D8).
-          mkdir -p atrium-service/LICENSES
+          # schemas/docproc/1.1/: docproc.py validates a docproc 1.1 against the vendored draft
+          # (ARUP-CAS/aiscr-docs-pipeline#21) and its flow profile, read from beside it.
+          mkdir -p atrium-service/LICENSES atrium-service/schemas/docproc/1.1
+          cp schemas/docproc/1.1/docproc.schema.json schemas/docproc/1.1/docproc.flow.schema.json \
+             atrium-service/schemas/docproc/1.1/
           cp LICENSES/alto-tools-Apache-2.0.txt atrium-service/LICENSES/
           cp alto_tools.py \
              atrium_document.py \

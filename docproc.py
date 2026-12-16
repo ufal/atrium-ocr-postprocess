@@ -2,14 +2,40 @@
 
 Since ARÚP's output contract of 12 November 2026 the record is built from docproc, the layout format the
 ATR writes for scanned pages and digital-convert writes for born-digital ones (#84 §1, D20). This module
-reads a docproc document into the pages and lines the record builder (`build_record.py`) writes. It
-reads both the ATR's schema as delivered (#84 comment 1) and digital-convert's, the same schema with
-asks 3 and 13 applied (block `lines[]`, the page verdict).
+reads a docproc document into the pages and lines the record builder (`build_record.py`) writes.
+
+**docproc 1.1** (the draft in ARUP-CAS/aiscr-docs-pipeline#21, pending #22) is told by its shape, not its
+version string (digital-convert wrote "1.1" before the draft): `pageCount`, and every routing entry with
+`text_layer_verdict` and `forced`. Such a docproc is validated against the vendored draft
+(`schemas/docproc/1.1/docproc.schema.json`, or for a document without page geometry its flow profile), and:
+
+* its routing lists every page 1..`pageCount` exactly once; a page routed `empty` is not in `pages[]`,
+  a page routed `digital-convert` is, and a page routed `atr` is the ATR's page. An `atr` page without a
+  page is digital-convert's own docproc, not assembled: `needs_atr` (the pipeline must force the page
+  and assemble the stored docproc, one source per page);
+* every line's `text_source` is its page's route: `text-layer` on a `digital-convert` page, `atr` on an
+  `atr` page. Nothing is matched between two layouts;
+* each page keeps its routing (`route`, `text_layer_verdict`, `forced`, `forced_reason`, `reason`,
+  `warnings` such as `possible_caption_loss`) and each block its links (`parent`, `children`,
+  `parentBlockId`, `captionBlockId`, `readingOrderRole`) on the read document, never in the record (D26,
+  D27): AMČR finds them in the stored docproc, which the record's paradata name by SHA-512.
+
+Before 1.1 it read the ATR's schema as delivered (#84 comment 1) and digital-convert's, the same schema
+with asks 3 and 13 applied (block `lines[]`, the page verdict); it still does, for the November path
+(`docproc_merge.py`).
 
 * **Pages** by `pageNumber` (the record's `page_index`); the page's size and unit become its canvas.
-* **Blocks** in `readingOrder` (dense per page; the schema requires it on every block). A block's
-  `lines[]`, when the producer gives them, are its lines, each with its own box (`bboxPrecision`, else
-  `measured` when it has a box). Otherwise the block's `content` split on line breaks gives the lines,
+* **Blocks** in the order a person reads the page (#14, `_page_order`): `readingOrder` (dense per page;
+  the schema requires it on every block), with three moves taken from docproc 1.1's links. A figure's
+  text (`parent`, the `.t0` block) comes right after its figure. A caption (`parentBlockId`) sits next to
+  the figure or table it captions, on the side its box is on (else the side its `readingOrder` gives). A
+  footnote, a sidebar or a pull quote (`readingOrderRole`, or a `footnote` block without a role, as
+  digital-convert writes it) comes after the body, before the page's closing footer. Headers and footers
+  keep their place; `type` decides the order only. `continuedFrom`/`continuedTo` are not read: neither
+  producer writes them (aiscr-docs-pipeline#17), so a block continued on the next page is two passages.
+  A block's `lines[]`, when the producer gives them, are its lines, each with its own box and its precision
+  (`bboxPrecision`; the ATR's `bbox_precision` read the same; a box without one, before 1.1 only,
+  `measured`). Otherwise the block's `content` split on line breaks gives the lines,
   each with the block's box (`derived`); a block with no line break is one line marked `unit: block`, a
   whole block scored as one unit and kept out of the calibrated statistics (D18 rule 5). Until the ATR
   keeps a break per visual line (ask 7), a heading of one line cannot be told from a paragraph that lost
@@ -23,7 +49,9 @@ asks 3 and 13 applied (block `lines[]`, the page verdict).
 * **Failures fail the job** (D13): a block flagged `all_engines_failed` (its text could not be read), a
   page of the original that is neither in `pages[]` nor routed `empty` (H15), a `coordinateUnit`
   other than `pt` or `px` (D28), a block whose `readingOrder` is missing or not an integer (it would
-  otherwise sort anywhere), and a table whose markup gives no row with a cell (`invalid_docproc`).
+  otherwise sort anywhere), a link (`parent`, `children`, `parentBlockId`, `captionBlockId`) that names
+  no block of its page, more than one, or its own block, blocks linked in a cycle, and a table whose
+  markup gives no row with a cell (`invalid_docproc`).
 * **The page's blocks** are kept too, each with its box, reading order and lines, so that the merge of a
   mixed document (`docproc_merge.py`, H6) can link digital-convert's lines to the ATR's blocks.
 
@@ -38,7 +66,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 try:
@@ -49,8 +79,26 @@ except ImportError:  # no registry vendored, or one from before 2026-11-16 (atri
 #: The docproc schema major this reader reads.
 SUPPORTED_MAJOR = 1
 
+#: docproc 1.1's routes (the draft in ARUP-CAS/aiscr-docs-pipeline#21).
+ROUTE_DIGITAL = "digital-convert"
+ROUTE_ATR = "atr"
+ROUTE_EMPTY = "empty"
+#: A line's `text_source` on a page of each route (D25).
+SOURCE_OF_ROUTE = {ROUTE_DIGITAL: "text-layer", ROUTE_ATR: "atr"}
+
+_SCHEMAS = Path(__file__).resolve().parent / "schemas" / "docproc" / "1.1"
+#: The docproc 1.1 draft, verbatim (ARUP-CAS/aiscr-docs-pipeline@ad08eb2), and digital-convert's flow
+#: profile of it (the same without page sizes and block boxes), for a document without page geometry.
+SCHEMA_1_1 = _SCHEMAS / "docproc.schema.json"
+FLOW_SCHEMA_1_1 = _SCHEMAS / "docproc.flow.schema.json"
+
 #: Block types that carry an image, not text (the schema's image class).
 IMAGE_TYPES = frozenset({"image", "figure", "chart", "seal"})
+
+#: `readingOrderRole` values of a block read after the page's body (docproc 1.1's roles, less `caption` and
+#: `figure-text`, which stay with the block they belong to). A `footnote` block without a role is one too:
+#: digital-convert writes the type alone, the ATR both (ocr-postprocess#14).
+OUT_OF_FLOW_ROLES = frozenset({"footnote", "sidebar", "pull_quote"})
 
 #: The ATR's producer id (`pipeline`), with or without its cloud-fallback variant.
 ATR_PIPELINE = "pipeline-e2e"
@@ -100,6 +148,14 @@ class ReadBlock:
     bbox: Optional[List[float]]
     reading_order: int
     lines: List[ReadLine] = field(default_factory=list)
+    #: docproc 1.1's links, kept for the reader's callers, never written into the record (D26): a figure's
+    #: text block names its figure (`parent`, `readingOrderRole: figure-text`), a caption its target
+    #: (`parentBlockId`, `readingOrderRole: caption`).
+    parent: Optional[str] = None
+    children: List[str] = field(default_factory=list)
+    parent_block_id: Optional[str] = None
+    caption_block_id: Optional[str] = None
+    reading_order_role: Optional[str] = None
 
 
 @dataclass
@@ -116,6 +172,13 @@ class ReadPage:
     blocks: List[ReadBlock] = field(default_factory=list)
     needs_atr: bool = False
     text_layer: Optional[str] = None
+    #: docproc 1.1's routing of the page (D27): kept on the read document, never in the record.
+    route: Optional[str] = None
+    text_layer_verdict: Optional[str] = None
+    forced: bool = False
+    forced_reason: Optional[str] = None
+    reason: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -134,11 +197,17 @@ class ReadDocument:
     #: `page_index` → `forced_reason` for every routing entry with `forced: true`: the pages the ATR was
     #: forced to read, as it echoes them (D27, ask 5). Empty when the producer echoes none.
     forced: Dict[int, Optional[str]] = field(default_factory=dict)
+    #: A docproc 1.1 (its shape, `is_docproc_1_1`): every line carries its page's `text_source`.
+    assembled: bool = False
+    #: `page_index` → its page warnings (docproc 1.1 routing `warnings`), for every page with one.
+    warnings: Dict[int, List[str]] = field(default_factory=dict)
 
     @property
     def text_source(self) -> str:
         """Where the lines' text came from (D25): the ATR's docproc is `atr`; digital-convert's, of a
         born-digital format, is `text-layer` — the file's own text, a text-only input's included."""
+        if self.assembled:
+            return "text-layer" if ROUTE_DIGITAL in self.routes.values() else "atr"
         if (self.producer or "").startswith(ATR_PIPELINE):
             return "atr"
         if self.source_format in DIGITAL_FORMATS:
@@ -193,6 +262,96 @@ def _reading_order(block: Dict[str, Any], page: int) -> int:
     else:
         stated = f"{value!r} is not an integer"
     raise DocprocError("invalid_docproc", f"page {page} block {block.get('id') or '(no id)'}: readingOrder {stated}")
+
+
+def _out_of_flow(block: Dict[str, Any]) -> bool:
+    role = block.get("readingOrderRole")
+    return role in OUT_OF_FLOW_ROLES if role is not None else block.get("type") == "footnote"
+
+
+def _above(caption: Dict[str, Any], target: Dict[str, Any], orders: Dict[int, int]) -> bool:
+    """Whether a caption is read before its target: by the boxes when both have one (the caption's middle
+    above the target's), else by `readingOrder`. digital-convert numbers a page's figures after its text,
+    so a caption under a figure has the lower `readingOrder`."""
+    caption_box, target_box = _box(caption.get("bbox")), _box(target.get("bbox"))
+    if caption_box is not None and target_box is not None:
+        return caption_box[1] + caption_box[3] < target_box[1] + target_box[3]
+    return orders[id(caption)] < orders[id(target)]
+
+
+def _page_order(blocks: List[Dict[str, Any]], orders: List[int], page: int) -> List[Dict[str, Any]]:
+    """A page's blocks in the order a person reads them (ocr-postprocess#14), from `readingOrder` and
+    docproc 1.1's links:
+
+    * a nested block (`parent`: a figure's text, `.t0`) right after the block it belongs to, then its own
+      nested blocks;
+    * a caption (`parentBlockId`) next to the figure or table it captions, on the side it is on;
+    * a footnote, a sidebar or a pull quote (`OUT_OF_FLOW_ROLES`, or a `footnote` block without a role),
+      with what belongs to it, after the page's body and before its closing `footer` blocks;
+    * every other block, a header or footer included, where `readingOrder` puts it.
+
+    A `parent`, `children`, `parentBlockId` or `captionBlockId` that names no block of the page, more
+    than one, or its own block, and blocks linked in a cycle, fail the build (`invalid_docproc`)."""
+    order_of = {id(block): order for order, block in zip(orders, blocks, strict=True)}
+    ranked = sorted(blocks, key=lambda block: order_of[id(block)])
+    by_id: Dict[str, List[Dict[str, Any]]] = {}
+    for block in ranked:
+        by_id.setdefault(str(block.get("id") or ""), []).append(block)
+
+    def target(block: Dict[str, Any], key: str, value: Any) -> Dict[str, Any]:
+        named = by_id.get(value, []) if isinstance(value, str) and value else []
+        where = f"page {page} block {block.get('id') or '(no id)'}: {key} {value!r}"
+        if len(named) != 1:
+            found = f"{len(named)} blocks" if named else "no block"
+            raise DocprocError("invalid_docproc", f"{where} names {found} of its page")
+        if named[0] is block:
+            raise DocprocError("invalid_docproc", f"{where} names the block itself")
+        return named[0]
+
+    nested: Dict[int, List[Dict[str, Any]]] = {}
+    captions: Dict[int, List[Dict[str, Any]]] = {}
+    top: List[Dict[str, Any]] = []
+    for block in ranked:
+        for child in block.get("children") or []:
+            target(block, "children", child)
+        if block.get("captionBlockId") is not None:
+            target(block, "captionBlockId", block["captionBlockId"])
+        if block.get("parent") is not None:
+            nested.setdefault(id(target(block, "parent", block["parent"])), []).append(block)
+        elif block.get("parentBlockId") is not None:
+            captions.setdefault(id(target(block, "parentBlockId", block["parentBlockId"])), []).append(block)
+        else:
+            top.append(block)
+
+    def unit(block: Dict[str, Any]) -> List[Dict[str, Any]]:
+        own = captions.get(id(block), [])
+        before = [caption for caption in own if _above(caption, block, order_of)]
+        after = [caption for caption in own if not _above(caption, block, order_of)]
+        out: List[Dict[str, Any]] = []
+        for caption in before:
+            out.extend(unit(caption))
+        out.append(block)
+        for child in nested.get(id(block), []):
+            out.extend(unit(child))
+        for caption in after:
+            out.extend(unit(caption))
+        return out
+
+    body = [block for block in top if not _out_of_flow(block)]
+    aside = [block for block in top if _out_of_flow(block)]
+    closing = len(body)
+    while closing and body[closing - 1].get("type") == "footer":
+        closing -= 1
+    ordered = [block for head in body[:closing] + aside + body[closing:] for block in unit(head)]
+    if len(ordered) != len(ranked):
+        placed = {id(block) for block in ordered}
+        cycle = [str(block.get("id") or "(no id)") for block in ranked if id(block) not in placed]
+        raise DocprocError(
+            "invalid_docproc",
+            f"page {page} block(s) {cycle}: linked in a cycle (parent, parentBlockId), they belong to no block "
+            "the page reads",
+        )
+    return ordered
 
 
 #: A tag of an HTML table's structure: such a table's `content` is read as HTML.
@@ -369,7 +528,7 @@ def _block_lines(block: Dict[str, Any], page: int) -> List[ReadLine]:
             if not isinstance(row, dict) or not str(row.get("text") or "").strip():
                 continue
             line_box = _box(row.get("bbox"))
-            stated = row.get("bboxPrecision")
+            stated = row.get("bboxPrecision", row.get("bbox_precision"))  # the ATR's spelling, until 1.1
             if line_box is None:
                 line_precision = "absent"
             elif stated in ("measured", "derived"):
@@ -404,12 +563,92 @@ def _block_lines(block: Dict[str, Any], page: int) -> List[ReadLine]:
     ]
 
 
-def read_docproc(data: Dict[str, Any]) -> ReadDocument:
+def is_docproc_1_1(data: Any) -> bool:
+    """Whether `data` has docproc 1.1's shape: `pageCount`, and every routing entry with
+    `text_layer_verdict` and `forced` (the version string alone does not tell: digital-convert wrote
+    "1.1" before the draft)."""
+    if not isinstance(data, dict) or "pageCount" not in data:
+        return False
+    rows = ((data.get("metadata") or {}).get("routing") or {}).get("pages")
+    return bool(rows) and all(isinstance(r, dict) and "text_layer_verdict" in r and "forced" in r for r in rows)
+
+
+def _has_geometry(data: Dict[str, Any]) -> bool:
+    return all(
+        isinstance(page, dict)
+        and page.get("width")
+        and page.get("height")
+        and all(isinstance(b, dict) and "bbox" in b for b in page.get("blocks") or [])
+        for page in data.get("pages") or []
+    )
+
+
+@lru_cache(maxsize=2)
+def _validator(path: str):
+    import json  # noqa: PLC0415
+
+    import jsonschema  # noqa: PLC0415  (requirements: the gate never passes without it)
+
+    return jsonschema.Draft202012Validator(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def schema_problems(data: Dict[str, Any]) -> List[str]:
+    """A docproc 1.1's problems against the draft (or, without page geometry, its flow profile)."""
+    schema = SCHEMA_1_1 if _has_geometry(data) else FLOW_SCHEMA_1_1
+    return [
+        f"{'/'.join(str(p) for p in error.absolute_path) or '(root)'}: {error.message[:160]}"
+        for error in sorted(_validator(str(schema)).iter_errors(data), key=lambda e: list(e.absolute_path))
+    ]
+
+
+def _routing_1_1(data: Dict[str, Any], pages: Dict[int, "ReadPage"], unassembled: bool) -> Dict[int, Dict[str, Any]]:
+    """docproc 1.1's routing, checked (see the module docstring): `page_index` → its entry."""
+    count = data["pageCount"]
+    rows = [r for r in data["metadata"]["routing"]["pages"]]
+    numbers = [r["page"] for r in rows]
+    if sorted(numbers) != list(range(1, count + 1)):
+        raise DocprocError(
+            "invalid_docproc",
+            f"the routing lists pages {sorted(numbers)}, not each of 1..{count} (pageCount) once",
+        )
+    outside = sorted(n for n in pages if not 1 <= n <= count)
+    if outside:
+        raise DocprocError("invalid_docproc", f"page(s) {outside} are outside 1..{count} (pageCount)")
+    by_page = {r["page"]: r for r in rows}
+    listed_empty = sorted(n for n, r in by_page.items() if r["route"] == ROUTE_EMPTY and n in pages)
+    if listed_empty:
+        raise DocprocError("invalid_docproc", f"page(s) {listed_empty} are routed empty but listed in pages[] (H15)")
+    unread = sorted(n for n, r in by_page.items() if r["route"] == ROUTE_DIGITAL and n not in pages)
+    if unread:
+        raise DocprocError(
+            "unread_pages",
+            f"page(s) {unread} are routed digital-convert but not in pages[]: the record would be partial",
+        )
+    waiting = sorted(n for n, r in by_page.items() if r["route"] == ROUTE_ATR and n not in pages)
+    if waiting and not unassembled:
+        raise DocprocError(
+            "needs_atr",
+            f"page(s) {waiting} are routed to the ATR but the docproc holds no page of theirs: digital-convert's own "
+            "docproc, not assembled. The pipeline forces those pages and stores one docproc, one source per page "
+            "(docproc 1.1)",
+        )
+    return by_page
+
+
+def read_docproc(data: Dict[str, Any], unassembled: bool = False) -> ReadDocument:
     """Read a docproc document (see the module docstring). Raises `DocprocError` for a docproc of
     another major, a block whose text could not be read, a page that is neither listed nor routed
-    `empty` (H15), a block without an integer `readingOrder`, or a table whose markup gives no row."""
+    `empty` (H15), a block without an integer `readingOrder`, a broken block link, or a table whose markup
+    gives no row; for a
+    docproc 1.1 also one that does not validate, a gap in its routing, and an `atr` page without a page
+    (`needs_atr`) unless `unassembled` (digital-convert's own docproc, read for the November merge)."""
     if not isinstance(data, dict):
         raise DocprocError("invalid_docproc", "a docproc document is a JSON object")
+    assembled = is_docproc_1_1(data)
+    if assembled:
+        found = schema_problems(data)
+        if found:
+            raise DocprocError("invalid_docproc", "docproc 1.1 does not validate: " + "; ".join(found[:3]))
     version = str(data.get("version") or "")
     try:
         major = int(version.split(".")[0])
@@ -440,7 +679,9 @@ def read_docproc(data: Dict[str, Any]) -> ReadDocument:
         )
         blocks = [b for b in raw.get("blocks") or [] if isinstance(b, dict)]
         orders = [_reading_order(block, index) for block in blocks]  # every block checked before any is read
-        for order, block in sorted(zip(orders, blocks, strict=True), key=lambda pair: pair[0]):
+        order_of = {id(block): order for order, block in zip(orders, blocks, strict=True)}
+        for block in _page_order(blocks, orders, index):
+            order = order_of[id(block)]
             lines = _block_lines(block, index)
             page.blocks.append(
                 ReadBlock(
@@ -449,10 +690,47 @@ def read_docproc(data: Dict[str, Any]) -> ReadDocument:
                     bbox=_box(block.get("bbox")),
                     reading_order=order,
                     lines=lines,
+                    parent=block.get("parent"),
+                    children=[str(c) for c in block.get("children") or []],
+                    parent_block_id=block.get("parentBlockId"),
+                    caption_block_id=block.get("captionBlockId"),
+                    reading_order_role=block.get("readingOrderRole"),
                 )
             )
             page.lines.extend(lines)
         pages[index] = page
+
+    if assembled:
+        by_page = _routing_1_1(data, pages, unassembled)
+        warnings: Dict[int, List[str]] = {}
+        for index, row in by_page.items():
+            page = pages.get(index)
+            if row.get("warnings"):
+                warnings[index] = [str(w) for w in row["warnings"]]
+            if page is None:
+                continue
+            page.route = row["route"]
+            page.text_layer_verdict = row["text_layer_verdict"]
+            page.forced = row["forced"] is True
+            page.forced_reason = row.get("forced_reason")
+            page.reason = row.get("reason")
+            page.warnings = list(warnings.get(index, []))
+            page.needs_atr = row["route"] == ROUTE_ATR
+            page.text_layer = row["text_layer_verdict"]
+            for line in page.lines:
+                line.text_source = SOURCE_OF_ROUTE[row["route"]]
+        return ReadDocument(
+            version=version,
+            source_format=None,
+            producer=None,
+            language=_language(data.get("documentLanguage")),
+            page_count=int(data["pageCount"]),
+            pages=pages,
+            routes={n: str(r["route"]) for n, r in by_page.items()},
+            forced={n: r.get("forced_reason") for n, r in by_page.items() if r["forced"] is True},
+            assembled=True,
+            warnings=warnings,
+        )
 
     routes: Dict[int, str] = {}
     forced: Dict[int, Optional[str]] = {}
