@@ -1,5 +1,6 @@
 # Strategy — [atrium-project#84](https://github.com/ufal/atrium-project/issues/84) (doc-schema-v2): ocr-postprocess's part
 
+> _**Refreshed 2026-12-06 (evening)**: the GLM-4v method (`extract_LLM_ALTO_2_TXT.py`), named below, is on `research` since #29._
 > _**Refreshed 2026-11-30** (Status — 11-30: fail-fast fixes and the paradata file names, for v2.0.1-beta)._
 >
 > _**Refreshed 2026-11-29**: Status — 11-29 (the command line aligned with the service once more, #20; the skill branch, #21; in review)._
@@ -21,6 +22,8 @@
 > This file is the repository's slice only; its 11-11 version (written before the
 > issue existed), whose reader for "ATR's JSON or ALTO", D14 merge by decode verdict, `pages[].origin`,
 > `lines[].style.region` and `tables[]` are superseded below._
+
+**Status (2026-12-14)**: 🟡 **ARÚP's answers of 13 December (atrium-project#84), built here (not pushed): `original_name` on `/process`; physical page numbers (tests renumbered, a builder test); `TST<year><seq>` ids for invented gold rows; the drawing contract tested (`vector-plan` docproc); the displayed-page check documented, waiting for the open ATR. The pins move after the hub merges. See DEVLOG 12-14.**
 
 **Status (2026-11-30)**: 🟡 **Prepared for v2.0.1-beta (not pushed): `/build_record` answers 422 for a content limit and for a seed that fails the record schema; `/process` re-raises a content limit; the batch run exits 1 when a requested record is not written; paradata file names with a fragment of the run id. See "Status — 11-30".**
 
@@ -85,7 +88,7 @@ Only what this repository writes; the full table is the hub plan's.
    `text_formats.json_text_lines()`: no geometry, no order) and text; `TextPage` has no geometry. The new reader
    follows #84's comment 1:
    - pages by `pageNumber` → `page_index`; blocks in `readingOrder` (dense per page), `readingOrderRole` kept for
-     the order of footnotes and sidebars; LayoutReader is not run (the order is given);
+     the order of footnotes and sidebars (_built 12-15, #14: docproc 1.1's roles and links_); LayoutReader is not run (the order is given);
    - a block's `lines[]` when docproc has them (digital-convert's; Ronald's ask 13), each with its box and box
      precision; otherwise the block's `content` split on line breaks, each line with the block's box and
      `bbox_precision: derived` — and, when the ATR keeps no line breaks, the block as one unit, marked (rule 5;

@@ -150,6 +150,11 @@ research and batch path, outside AMČR's route.
   order, a blank line before each text block, a hyphenated line joined to the next. It runs no LayoutReader, so no
   CC BY-NC-SA 4.0 component is logged. Any other value is a `422`. Either way a blank line of the page text is an
   `Empty` line and counts in `line`, as in the batch output.
+* `paradata_job` (optional): the document's job crate; see [The job crate](#the-job-crate). `/build_record` and
+  `/score_record` take it too.
+* `original_name` (optional): the original file's AMČR distribution name, as the workflow stores it. The paradata
+  name the upload by it, unchanged, and by `original` without one; a name that cannot be the original's is a `422`
+  `invalid_original_name` (atrium-project#84, 13 December).
 
 Every response carries `limits_applied`: the limits that shaped the result without refusing it (see
 [Limits](#limits)), `[]` when none did. It also carries `paradata`, the call's provenance
@@ -272,14 +277,21 @@ curl -X POST "http://localhost:8000/build_record" \
   -F "doc_id=CTX000000003"
 ```
 
-* **In:** `docproc` (required): the stored docproc, in the ATR's schema or in digital-convert's (the same schema,
-  with block `lines[]` and the page verdict); `text_layer_docproc` (a mixed document only): digital-convert's
-  docproc, whose `needsAtr` pages the ATR read; `document_json` (optional): the AMČR seed, or a record
+* **In:** `docproc` (required): the stored docproc: docproc 1.1 (the draft in ARUP-CAS/aiscr-docs-pipeline#21;
+  for a mixed document assembled one source per page by the pipeline), or before it the ATR's schema or
+  digital-convert's; `text_layer_docproc` (the November path of a mixed document only): digital-convert's docproc,
+  whose `atr` pages the ATR read; `document_json` (optional): the AMČR seed, or a record
   page-classification already wrote (its page rows must be pages of the original); `doc_id` when no seed is sent;
   `score` (default `true`; `false` builds the record unscored, to inspect what docproc gives).
 * **Read** ([`docproc.py`](../docproc.py)): pages by `pageNumber`, blocks in `readingOrder`, which every block must
-  carry as an integer (a block without one fails the call, 422 `invalid_docproc`). A block's own `lines[]` are its
-  lines, each with its box (`bbox_precision: measured`); otherwise its `content` split at line breaks, each line with
+  carry as an integer (a block without one fails the call, 422 `invalid_docproc`). Three blocks move: a figure's
+  text (`parent`) comes right after its figure, a caption (`parentBlockId`) next to its figure or table, on the side
+  it is on, and footnotes, sidebars and pull quotes (`readingOrderRole`, or a `footnote` block) after the page's body,
+  before its closing footer. A link that names no block of its page, or blocks linked in a cycle, fail the call
+  (`invalid_docproc`). A docproc 1.1 is validated
+  against the vendored draft, its routing must list every page 1..`pageCount` once, and each line's `text_source`
+  is its page's route. A block's own `lines[]` are its lines, each with its box and its precision (`bboxPrecision`,
+  or the ATR's `bbox_precision`; `measured` when a docproc before 1.1 says none); otherwise its `content` split at line breaks, each line with
   the block's box (`derived`), and a block without a line break is one line. A table gives one line per `cellGrid`
   row, its cells joined by a tab; a table without a grid gives the same rows from its `content`, read as an HTML
   table (one line per `<tr>`) or a pipe table (its separator row dropped), and table markup that yields no row fails
@@ -292,7 +304,7 @@ curl -X POST "http://localhost:8000/build_record" \
   for a language without a two-letter code), each page's
   `quality_score` and `quality_band`, and `quality_summary`, as `/score_record` writes them. A page routed `empty` has
   `content_status: empty` and no score.
-* **A mixed document** ([`docproc_merge.py`](../docproc_merge.py)): a page digital-convert routed to the
+* **A mixed document, the November path** ([`docproc_merge.py`](../docproc_merge.py)): a page digital-convert routed to the
   ATR takes the ATR's lines (`text_source: atr`). Any other page keeps digital-convert's exact lines
   (`text_source: text-layer`), each linked (`block`) to the ATR block holding the largest share of its box, else the
   nearest; a nested block (a figure's `.t0` OCR child) wins over its parent. An ATR block no kept line went to adds
@@ -300,12 +312,16 @@ curl -X POST "http://localhost:8000/build_record" \
   kept, else `atr`.
 * **Refused (`422`, `cause` the reader's or the merge's code), nothing returned:** a docproc that cannot be read
   (`invalid_docproc`, an unknown `coordinateUnit` included), a page neither in `pages[]` nor routed `empty`
-  (`unread_pages`), a block whose text could not be read (`all_engines_failed`), a page flagged `needsAtr` in a
-  docproc sent alone (`needs_atr`), baseline page rows the original does not have (`baseline_pages`), and for a mixed
-  document: no `needsAtr` page in `text_layer_docproc` (`not_mixed`), the two swapped (`docproc_roles`), different
+  (`unread_pages`), a block whose text could not be read (`all_engines_failed`), digital-convert's docproc with a
+  page routed to the ATR sent alone (`needs_atr`), an assembled docproc 1.1 sent with `text_layer_docproc`
+  (`assembled_docproc`), baseline page rows the original does not have (`baseline_pages`), and for a mixed
+  document on the November path: no `atr` page in `text_layer_docproc` (`not_mixed`), the two swapped (`docproc_roles`), different
   pages (`page_mismatch`), forced pages the ATR echoes other than digital-convert's (`forced_mismatch`), a page whose
   unit or size differs beyond 2 pt or 1 % (`coordinate_mismatch`), a text-layer page the ATR has no block on
-  (`atr_page_missing`).
+  (`atr_page_missing`). Both producers measure the displayed page (CropBox, `/Rotate`, UserUnit): digital-convert
+  since 2.0.0-beta, the open ATR since aiscr-atr `91214a1`. One rotated and one cropped text-layer page
+  (digital-convert's `scan_page_rotated.pdf`, `scan_page_cropped.pdf`) are checked once the open ATR is connected
+  (atrium-project#84, 13 December); until then such a mixed document fails here.
 * **Out** (`BuildRecordResponse`): `document_json`, `limits_applied` and `paradata`: `object` the docproc (and
   digital-convert's, `stored: false`) and the seed, `result` the record with the blocks and fields written, each by
   SHA-512; `parameters.atr_pages` for a mixed document.
@@ -364,6 +380,9 @@ the readers take as `accepted`.
 |------|--------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | 413  | `limit_exceeded`         | over `MAX_UPLOAD_MB` or a `[TEXT_INGEST]` size or count limit (`too_large`, `zip_limits_exceeded`)                                                                                                                                          | split the document, or raise the setting `limit.env` names                                              |
 | 415  | `unsupported_media_type` | a kind of file this service does not read (`binary_content`, `image_needs_ocr`, `legacy_office_unsupported`, `archive_unsupported`)                                                                                                         | send a kind in `accepted`; an image needs OCR first; convert DOC or XLS to DOCX or XLSX                 |
+| 409  | `invalid_paradata_job`   | the `paradata_job` already holds a run of this step on the same inputs, and `ATRIUM_PARADATA_JOB_ON_RERUN` is `fail`                                                                                                                        | send the job crate as the last step returned it, or change the policy                                   |
+| 422  | `invalid_paradata_job`   | the `paradata_job` part is not a job crate (not JSON, not an RO-Crate, or edited outside its blocks)                                                                                                                                        | send the job crate as the last step returned it                                                         |
+| 422  | `invalid_original_name`  | `/process`: the `original_name` holds whitespace, a control character or `://`, is over 128 characters, or is another AMČR distribution's name                                                                                              | send the name AMČR stores the original under, or none                                                   |
 | 422  | `invalid_record`         | the `document_json` / `document_record` part cannot be opened (not UTF-8 JSON, not an object, a newer `schema_version` major), or its `pages` or `lines` is not a list of objects; on `/build_record` also a seed the record schema refuses | send the record the previous stage returned, or none; update this service if the record is newer        |
 | 422  | `limit_exceeded`         | the PDF reader's time limit (`timeout`); a content limit that trims, skips or stops a result, on `/process`, `/build_record` and `/score_record` (D13)                                                                                      | split the PDF or raise `ATRIUM_TEXT_INGEST_READER_TIMEOUT_S`; a retry of the same file will not help    |
 | 422  | `null`                   | a supported file that cannot be read (`corrupt`, `encrypted`, `malformed`, `no_text`, …), a JSON upload that does not parse, an ALTO upload that is not ALTO (`malformed`), or request validation (an unknown `task_type`, …)               | repair or decrypt the file `cause` names; send ALTO with `task_type=alto`; fix the field `errors` names |
@@ -447,17 +466,18 @@ pipeline fails it. One case passes: undecodable bytes replaced by U+FFFD answer 
 
 ## Configuration (environment)
 
-| Variable              | Default   | Meaning                                                                 |
-|-----------------------|-----------|-------------------------------------------------------------------------|
-| `PORT`                | `8000`    | port the service **binds**, and the one `service/healthcheck.py` probes |
-| `HOST`                | `0.0.0.0` | bind address; see the warning below                                     |
-| `GRACEFUL_SHUTDOWN_S` | `20`      | seconds uvicorn waits for in-flight requests before closing them        |
-| `RELOAD`              | `false`   | filesystem auto-reload — development only, never in a deployment        |
-| `LOG_LEVEL`           | `INFO`    | root logger level for the `python service/text_api.py` start path       |
-| `ALLOWED_ORIGINS`     | `*`       | CSV of CORS origins — no shared default across the six services         |
-| `MAX_UPLOAD_MB`       | `25`      | canonical upload limit — no shared default across the six services      |
-| `MODEL_DIR`           | see below | directory models are loaded from                                        |
-| `GPT2_MODEL_NAME`     | see below | quality-estimation model id                                             |
+| Variable                       | Default   | Meaning                                                                                              |
+|--------------------------------|-----------|------------------------------------------------------------------------------------------------------|
+| `PORT`                         | `8000`    | port the service **binds**, and the one `service/healthcheck.py` probes                              |
+| `HOST`                         | `0.0.0.0` | bind address; see the warning below                                                                  |
+| `GRACEFUL_SHUTDOWN_S`          | `20`      | seconds uvicorn waits for in-flight requests before closing them                                     |
+| `RELOAD`                       | `false`   | filesystem auto-reload — development only, never in a deployment                                     |
+| `LOG_LEVEL`                    | `INFO`    | root logger level for the `python service/text_api.py` start path                                    |
+| `ALLOWED_ORIGINS`              | `*`       | CSV of CORS origins — no shared default across the six services                                      |
+| `MAX_UPLOAD_MB`                | `25`      | canonical upload limit — no shared default across the six services                                   |
+| `MODEL_DIR`                    | see below | directory models are loaded from                                                                     |
+| `GPT2_MODEL_NAME`              | see below | quality-estimation model id                                                                          |
+| `ATRIUM_PARADATA_JOB_ON_RERUN` | `replace` | a re-run of a step on the same inputs in a `paradata_job`: `keep` the earlier run, `fail` with `409` |
 
 This table is the deployment-facing subset. The complete ledger — every variable this
 image reads, including `MODEL_DIR`/`GPT2_MODEL_NAME`/`LAYOUT_MODEL_PATH`/`LANGID_CONFIG`
@@ -500,6 +520,20 @@ call wrote. The classified lines are the answer, not a stored output, so they ar
 `ATRIUM_RUN_AGENT` when set. The record itself carries no run data, and the service writes no paradata file. The
 hub's [RO-Crate guide](https://github.com/ufal/atrium-project/blob/main/docs/rocrate_export.md#5-one-run-the-createaction)
 describes it.
+
+### The job crate
+
+Each of the three operations also takes the document's **job crate** (atrium-project#84 Q23) as the form part
+`paradata_job`, an RO-Crate with one block per service. It is read and checked before any model runs, and the
+response returns it as `paradata_job`, with the call's `paradata` added to ocr-postprocess's block and every other
+block as sent (`atrium_service.job_with_action`). Pass it to the next step; the hub merges it into each stored
+distribution's paradata. Without the part the answer is unchanged.
+
+* A part that is not a job crate is a `422` `invalid_paradata_job`.
+* A re-run of the same step on the same inputs follows `ATRIUM_PARADATA_JOB_ON_RERUN`: `replace` (the default) keeps
+  the later run, `keep` the earlier one, and `fail` answers `409` `invalid_paradata_job`.
+* A call writes no paradata file, so it never reads `ATRIUM_PARADATA_JOB`. On the command line, `build_record.py`
+  and `score_record.py` add their run to the job crate that variable names.
 
 ## Shutdown behaviour
 

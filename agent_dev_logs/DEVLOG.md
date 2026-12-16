@@ -1,5 +1,5 @@
 # 📓 atrium-ocr-postprocess — agent_dev_logs/DEVLOG.md (timeline index)
-> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; waits for the open ATR's field list). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). `test` = `master` = the tag. Hub workflows pinned to `ff0a8ea` (`v1`). Latest entry: 2026-11-29 (#10: the DM command line re-based on record 2.0, not pushed). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
+> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; since 12-15 the order within a page is built against docproc 1.1, task 2 closed, the acceptance waits for real ATR samples). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). Then **v2.0.1-beta** (12-02), **v2.0.2-beta** (12-04) and **v2.1.0-beta** (2026-12-15, `d47c4ad`: the research split, docproc 1.1, the job crate). `test` = `master` = `d47c4ad`; `research` holds the experiments and takes the files `test` updated by name at each tag release. Hub workflows pinned to `616abc1`. Latest entry: 2026-12-15, third round (#14: the order within a page from docproc 1.1's links; not pushed). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
 > _Per-issue detail: `digests/{id}.digest.md` · `plans/{id}.plan.md` · `issues/` exports (source of truth). Cross-repo/hub history lives in `ufal/atrium-project/agent_dev_logs/DEVLOG.md` (deduplicated out of this file)._
 
 ## 2026-03-13
@@ -2528,4 +2528,171 @@ Documentation only; no code, test or configuration change.
 * **CI:** `max-skips` 9 → 3: the sweep-backend and decision-parity tests that skipped are gone.
 * **Branch:** `research` exists (`8d8ff74`, the `v2.0.2-beta` head); after this pull request merges it takes fixes
   from `test` file by file, never by merge or rebase.
+* **Not pushed.**
+
+## 2026-12-06 — before 2.1.0-beta: the moved parts named with their links
+
+* **Asked (the user, 12-06):** review `test`, `master` and `research` and close the gaps before 2.1.0-beta; `research`
+  never tracks `test` and takes the files `test` updated by name at each tag release.
+* **Found:** #29 merged as `997230f`, the tree of the prepared split; `research` (`0adc132`) synced from it by file,
+  no file lost, no old pin. The README did not mention `research`; `data_samples/README.md` did not name the moved
+  samples; the `v2.1.0-beta` row left out `data_samples/PAGE_TXT_LLM/`, the three `setup/*` files, `SWEEP_NOTES.md`
+  and `RULE_COVERAGE.md`.
+* **Docs:** the README's "On the `research` branch" section names every moved part with a link;
+  `data_samples/README.md` names the moved samples; the `v2.1.0-beta` row is complete and links the branch;
+  CONTRIBUTING's research section says how it is synced.
+* **Logs:** Status lines in plans 4 and 10 and digests 3, 4 and 10; a note in `doc-schema-v2.plan.md` (the GLM-4v
+  method is on `research`).
+* **The sync at each tag:** the pull request carries this repository's script, rehearsed with this branch standing in
+  for `v2.1.0-beta`.
+* **Not pushed.**
+
+## 2026-12-07 — #14: waiting for the open ATR's list
+
+* **Decided (the user, 12-07):** tasks 1–2 of #14 wait for the open ATR's list of what it will not emit
+  (aiscr-docs-pipeline#17); David Novák is not asked to chase it.
+* **Logs:** a Status line in plan 14.
+* **Not pushed.**
+
+## 2026-12-09 — atrium-project#84 Q23: the job crate through the three operations
+
+* **Asked (the user, 12-08/09):** every service operation that returns paradata takes and returns the hub's job
+  crate (one block per service, merged into `paradata/<distribution>`).
+* **Found (#33's checks):** the re-vendored modules read `ATRIUM_PARADATA_JOB` and `ATRIUM_PARADATA_JOB_ON_RERUN`,
+  and `service/openapi.json` lacked the new reason code. So the env contract, the API contract and the docker smoke
+  failed.
+* **Done (not pushed):**
+  * `/process`, `/build_record` and `/score_record` take `paradata_job` (a form part, read and checked before any
+    model runs). Each returns it with the call's run in ocr-postprocess's block, every other block as sent.
+    * A part that is not a job crate gets 422 `invalid_paradata_job`.
+    * A re-run under `ATRIUM_PARADATA_JOB_ON_RERUN=fail` gets 409; the three operations declare it.
+    * `service/openapi.json` is re-exported.
+  * `.env.example` documents the two variables. A call never reads `ATRIUM_PARADATA_JOB` (hub fix: a run that
+    writes no paradata file joins only a job crate it is given).
+  * Docs:
+    * `service/README.md`: the field, a "The job crate" section, the two errors and the setting;
+    * `docs/reference/paradata.md`: the job crate, including that it holds one document;
+    * the CONTRIBUTING `v2.1.0-beta` row.
+* **Tests:** `tests/test_paradata_job.py`, 9 cases:
+  * each operation's answer and the unchanged answer without the part;
+  * the re-run policy (`replace`, then `fail` with 409);
+  * a part that is not a job crate, refused before the classifier runs;
+  * a service started with the variable, which writes no job crate.
+  * The fast lane gives 1898 passed, 3 skipped.
+* **Found, fixed in the hub:** a re-run was keyed on the config's script or keys, so `build_record.py` (`command`)
+  and `/build_record` (`endpoint`) on the same inputs were two steps. A job crate holding both failed the merge
+  (a version written twice). The hub's follow-up keys a re-run on the record type and the inputs alone.
+* **Not pushed;** the pins move after the hub merges.
+
+## 2026-12-14 — atrium-project#84: ARÚP's answers of 13 December
+
+* **Answered (motyc, 12-13, [atrium-project#84](https://github.com/ufal/atrium-project/issues/84#issuecomment-7677181580)):**
+  2 (a), real record ids may stay, labelled, but no invented label on a real id; 3 (c), the open ATR measures the
+  displayed page; 4 (a), AMČR stores the record as the builder writes it; 5 (a), physical page numbers only;
+  6 (a), the names kept (`unit: block`, the decode flags, `split`, `origin: digital` for text files), the
+  original's name is the workflow's.
+* **Built (not pushed):**
+  * `/process` takes `original_name`; the paradata name the upload by it (`original` without one; 422
+    `invalid_original_name`). `service/openapi.json` re-exported.
+  * The invented gold rows of `tests/test_gold_objective.py` and `tests/test_corpus_change.py` use `TST<year><seq>`
+    ids instead of AMČR-shaped ones; the parse-only cases keep `CTX`/`MTX`.
+  * The scoring tests' record is numbered by page (`1`–`4`, not `i`, `1`, `2`, `3`): the shared validator now
+    refuses a printed label. A builder test holds `page == str(page_index)`.
+  * `tests/fixtures/docproc/vector-plan.digital-convert.docproc.json` (digital-convert's docproc of its invented
+    plan) and a test: every label line keeps the figure's `.t0` block, on a page `forced+figures` selects (answer 8).
+  * `service/README.md`: the open ATR measures the displayed page, the rotated and cropped pages to check once it
+    is connected; the field and the reason. The CONTRIBUTING row. The shared modules re-vendored.
+* **Checked:** `/build_record` and `/score_record` answers give the stored bytes back (`record_from_answer.py`, three
+  docprocs). The fast lane passes; ruff is clean.
+* **Left:** the gold sidecars on `research` get the same labelling at its next sync.
+* **Not pushed;** the pins move after the hub merges.
+
+## 2026-12-14 — v2.1.0-beta prepared (atrium-project#77)
+
+* **Asked (the user, 12-14):** the release check before the pilot handover, and the version bump for the tag.
+* **Merged before it:** the research split, the job crate, ARÚP's answers of 13 December (atrium-project#84), all on
+  `test` with green checks; the hub's `v1` (`a27c78f`) pinned, the shared modules identical to the hub's.
+* **Changed:** `CITATION.cff` (`2.1.0-beta`; `date-released` is the tag day), `setup/para_config.txt`,
+  `service/openapi.json` re-exported (the version only). The CONTRIBUTING `v2.1.0-beta` row: Status empty, as for a
+  released row.
+* **Checks:** `check_version.py --tag v2.1.0-beta --require-tag` passes; the fast suite gives 1910 passed, 3 skipped, 2
+  xfailed.
+* **Not pushed;** the tag waits for motyc's agreement on atrium-project#77.
+
+## 2026-12-14 — docproc 1.1: one assembled docproc per document (ARUP-CAS/aiscr-docs-pipeline#21, #22)
+
+* **Asked (motyc, 12-13, aiscr-docs-pipeline#17 and #22):** can ocr-postprocess read one assembled file without
+  matching two layouts, keep the figure links, and can a page warning (`possible_caption_loss`) be recovered from the
+  file AMČR receives. **The user (12-14):** move the reader to 1.1; the PRs merge before the cluster checks run.
+* **Built (not pushed):**
+  * `schemas/docproc/1.1/`: the draft at `ad08eb2`, verbatim, digital-convert's flow profile and the draft's
+    example; the release bundle ships the two schemas.
+  * `docproc.py`: a docproc 1.1 is told by its shape (`is_docproc_1_1`), validated (`schema_problems`), its routing
+    checked (every page 1..`pageCount` once, `empty` unlisted, `digital-convert` listed, an unlisted `atr` page is
+    `needs_atr`); every line's `text_source` is its page's route; pages keep their routing and warnings, blocks
+    their `parent`/`children`/`parentBlockId`/`captionBlockId`/`readingOrderRole`, never in the record. The ATR's
+    `bbox_precision` is read as `bboxPrecision` (its derived boxes were read as measured).
+  * `build_record.py`: an assembled docproc is built alone (`assembled_docproc` with a text-layer docproc); the
+    November merge reads digital-convert's 1.1 docproc (`unassembled=True`), its `atr` pages from the routing.
+  * `service/text_api.py` descriptions, `service/openapi.json` re-exported; README, `docs/usage.md`,
+    `service/README.md`.
+* **Q5 answered by a test:** the record carries no warning (no field for it, D27); its paradata name the stored
+  docproc by SHA-512, whose routing holds it (`tests/test_docproc_1_1.py`).
+* **Tests:** the fast lane is green; `tests/test_docproc_1_1.py` (15).
+* **Also:** the hub's shared modules re-vendored (docproc 1.1's page selection, the `docproc-atr` stand-in name).
+
+## 2026-12-15 — tool ids of unreleased builds (ARUP-CAS/aiscr-docs-pipeline#13)
+
+* **Re-vendored from the hub:** `atrium_rocrate.py` and `tests/test_atrium_rocrate.py`. A run's tool is its release
+  page only for a released version; a build whose version names its commit (`git-<sha>`, `0.1.0.dev0+<sha>`) is
+  `<repository>/tree/<sha>`, any other development version its repository. The cluster run of 15 December had named
+  the ATR's dev build and the hub's assemble step by release pages that do not exist. No logic of this tool changes.
+* **Not pushed;** the hub pins move with the copies once the hub commit exists.
+
+## 2026-12-15 (second round) — before v2.1.0-beta: the ATR's run in the job crate
+
+* **Re-vendored from the hub:** `atrium_paradata.py`, `atrium_rocrate.py` and `tests/test_atrium_rocrate.py`.
+  `atrium_rocrate.py --job-add-atr CRATE --atr-output FILE [--atr-stored] [--original-sha512 HEX]` adds the open
+  ATR's run to a document's job crate from the ATR's own RO-Crate (`atrium_paradata.atr_run_record`): the ATR and
+  its components with their own licences, a dated run, the original by name and SHA-512, and the exact bytes it
+  wrote as `atr/docproc-json` (stored) or `docproc-atr` (not stored). The stored docproc's paradata no longer name
+  an "unidentified" ATR run (aiscr-docs-pipeline#13).
+* **Release row:** `CONTRIBUTING.md`'s `v2.1.0-beta` row names the docproc 1.1 and ATR work.
+* **The open ATR's own output pinned:** `tests/fixtures/docproc/open-atr-91214a1.docproc.json` and `.paradata.json`,
+  written by aiscr-atr at `91214a1` (its fake layout and recognizers, an invented two-page PDF). `tests/test_open_atr.py`:
+  its routes and keys are not the draft's, it is read page by page with the ATR's box precision, its HTML table
+  and its grid-less text-layer table give lines, the record validates, and its run converts for the job crate.
+* **Not pushed;** the hub pins move with the copies once the hub commit exists.
+
+## 2026-12-15 (third round) — #14: the order within a page from docproc 1.1's links
+
+* **Asked (the user, 12-15):** integrate the ATR's docproc structure into the builder (#14).
+* **Found:**
+  * the open ATR's emit list was posted on 12-08 (Ronald, aiscr-docs-pipeline#17). The 12-07 and 12-14 entries
+    (and plan 14's Status) still had #14 waiting for it.
+  * The open ATR writes `readingOrderRole` (`caption`, `footnote`) and the caption links, but no `parent`/`children`
+    and no continuations.
+  * digital-convert writes the figure's `.t0` text (`parent`, `figure-text`) and the caption links, and footnotes by
+    `type` only. It numbers a page's figures after its text, so a caption under a figure has the lower
+    `readingOrder`.
+  * The 1.1 draft has no `readingOrderExtensions` or `crossPageClusters`.
+* **Decided (the user):** continuations (task 2) are not built, since no producer writes them. Footnotes move by
+  role or by `type: footnote`.
+* **Built (not pushed):**
+  * `docproc._page_order()`:
+    * `readingOrder`, then a nested block right after its parent;
+    * a caption next to its target, on the side its box is on (else its `readingOrder`'s);
+    * footnotes, sidebars and pull quotes after the body, before the closing footers;
+    * a link naming no block of its page, more than one or itself fails the build, and so does a cycle
+      (`invalid_docproc`).
+  * `docproc_merge.py` walks the reader's order.
+  * Docs: the `docproc.py` docstring, `service/README.md` and `docs/usage.md`. The API descriptions are unchanged.
+* **Tests:**
+  * `tests/fixtures/docproc/roles.docproc.json`: docproc 1.1; the hub's `docproc_assert.py` passes on it.
+  * `tests/test_docproc_order.py`, 17 tests: the order, the record, the neighbour pass (task 5) and eight broken
+    links.
+  * The existing docproc tests are unchanged and pass.
+* **Logs:** digest and plan 14 (the 12-15 section and Status), `plans/doc-schema-v2.plan.md` task 1.
+* **Left:** the acceptance on real ATR outputs (ARÚP's consent); the hub's Q24 (`atrium-project`) still says
+  "waiting".
 * **Not pushed.**

@@ -100,14 +100,23 @@ record carries the identity of the original. The record holds `source` (the seed
 `page_count`, `language`), a `pages[]` row for every page of the original (`content_status`, the canvas), `lines[]`
 from 1 per page in docproc's reading order (each with its `block`, `text_source` and `bbox_precision`) and
 `content.text`, whose passages follow the blocks: a block's lines on consecutive lines, a blank line between
-blocks and between pages. Every block needs an integer `readingOrder`, or the build fails (`invalid_docproc`). A
+blocks and between pages. Every block needs an integer `readingOrder`, or the build fails (`invalid_docproc`). The
+order is `readingOrder`, except that a figure's text follows its figure, a caption sits next to its figure or table,
+and footnotes, sidebars and pull quotes follow the page's body, before its closing footer; a block link that names
+no block of its page fails the build (`invalid_docproc`). A
 table without a `cellGrid` gives its rows from its `content`, an HTML table or a pipe table, one line per row with
 its cells joined by a tab, as a grid does; markup that yields no row fails the build. Every line and page is then
 scored with the models of `score_record.py`, and the document passes
 run over the whole record, as in the batch pipeline.
 
-**A mixed document.** When digital-convert found pages that need the ATR, the whole document went through the ATR,
-and the ATR's docproc is the stored one; digital-convert's docproc comes beside it with `--text-layer-docproc`. The
+**A mixed document.** Under docproc 1.1 (the draft in ARUP-CAS/aiscr-docs-pipeline#21, pending #22) the pipeline
+forces the pages digital-convert routed to the ATR and stores one docproc assembled one source per page: build from
+it alone. Each page's lines come from its own source (`text_source: text-layer` on a `digital-convert` page, `atr`
+on an `atr` page), and the page warnings (`possible_caption_loss`) stay in the docproc. A docproc 1.1 is validated
+against the vendored draft (`schemas/docproc/1.1/`), and a gap in its routing fails the build.
+
+On the November path, until 1.1 is confirmed, the whole document went through the ATR, and the ATR's docproc is the
+stored one; digital-convert's docproc comes beside it with `--text-layer-docproc`. The
 record keeps the text layer's exact lines on the pages digital-convert could read (`text_source: text-layer`), each
 linked to the ATR block that holds it. It takes the ATR's lines on the pages the ATR was asked to read, the forced
 pages, and in ATR blocks no kept line falls into, such as a figure's text (`text_source: atr`). The order is the
@@ -117,7 +126,8 @@ docproc by its SHA-512 as not stored, and the forced pages as the parameter `atr
 
 **A build fails as a whole.** A docproc it cannot read completely fails the build: a page neither listed nor routed
 `empty`, a block whose text could not be read, digital-convert's docproc with pages that need the ATR sent alone,
-two docprocs that do not describe the same pages or the same page sizes, and seed page rows the original does not
+a docproc 1.1 that does not validate or whose routing has a gap, an assembled docproc 1.1 sent with a text-layer
+docproc, two docprocs that do not describe the same pages or the same page sizes, and seed page rows the original does not
 have. Then nothing is written, the exit status is 1, and the run's paradata (`--paradata-dir`, default `paradata/`
 in the folder it runs in) say `action_status: failed`. An input file that cannot be opened, or a seed that is not
 JSON, is exit status 2, before any paradata are written. What docproc gives and how it is read:

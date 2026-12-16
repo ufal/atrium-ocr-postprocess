@@ -27,15 +27,20 @@ the only scorer of its lines. One run, one action:
     `/score_record` uses, then the batch's document passes (D18 rules 1–4; an empty page has no score,
     rule 7; a block unit stays out of the page score, rule 5).
 
-**A mixed document** (H4, H6, D21): digital-convert routed some pages to the ATR, so the stored docproc
-is the ATR's (H14) and digital-convert's line-level docproc comes beside it (`--text-layer-docproc`,
-`/build_record`'s `text_layer_docproc`). `docproc_merge.py` keeps the text layer's exact lines on the
-pages digital-convert could use, each linked to the ATR block that holds it, and the ATR's lines on the
-forced pages and in the blocks no kept line falls into; the order is the ATR's (H8).
+**A mixed document** (H4, H6, D21). Under docproc 1.1 (the draft in ARUP-CAS/aiscr-docs-pipeline#21,
+pending #22) the pipeline forces the pages digital-convert routed to the ATR and stores ONE docproc,
+assembled one source per page: the record is built from it alone, each page's lines from its own source
+(`docproc.py`). Until 1.1 is confirmed the November path stays: the stored docproc is the ATR's (H14)
+and digital-convert's line-level docproc comes beside it (`--text-layer-docproc`, `/build_record`'s
+`text_layer_docproc`); `docproc_merge.py` keeps the text layer's exact lines on the pages digital-convert
+could use, each linked to the ATR block that holds it, and the ATR's lines on the forced pages and in
+the blocks no kept line falls into; the order is the ATR's (H8). An assembled docproc 1.1 sent with a
+text-layer docproc is refused (`assembled_docproc`): there is nothing to merge.
 
 What fails the job (D13): a docproc that cannot be read (`docproc.DocprocError`), a page neither in
 `pages[]` nor routed empty (H15), a block whose text could not be read, digital-convert's docproc with
-pages that need the ATR sent alone (`needs_atr`: the ATR's docproc must come with it), the merge's own
+pages that need the ATR sent alone (`needs_atr`: the assembled docproc, or on the November path the
+ATR's, must be built from instead), a docproc 1.1 that does not validate or whose routing has a gap, the merge's own
 checks (`docproc_merge.py`), and a baseline whose page rows are not pages of the original
 (`baseline_pages`). The paradata name the docprocs (digital-convert's of a mixed document as not
 stored, D23) and the seed read, and the record written with its blocks and fields, by SHA-512.
@@ -174,9 +179,15 @@ def build(
     `DocprocError` (the job fails) or ValueError for a missing doc_id."""
     document = read_docproc(_json(docproc_data))
     merged_atr_pages: Optional[List[int]] = None
+    if text_layer_docproc_data is not None and document.assembled:
+        raise DocprocError(
+            "assembled_docproc",
+            "the docproc is docproc 1.1, assembled one source per page: build the record from it alone "
+            "(no text-layer docproc)",
+        )
     if text_layer_docproc_data is not None:
-        document, merged_atr_pages = merge(document, read_docproc(_json(text_layer_docproc_data)))
-    else:
+        document, merged_atr_pages = merge(document, read_docproc(_json(text_layer_docproc_data), unassembled=True))
+    elif not document.assembled:
         # A page flagged `needsAtr` is one whose text is not in this docproc (digital-convert's, of a
         # page the ATR has to read): the ATR's docproc is the stored one, with this one beside it (H6).
         atr_pages = sorted(i for i, page in document.pages.items() if page.needs_atr)

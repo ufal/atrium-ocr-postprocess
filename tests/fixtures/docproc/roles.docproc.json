@@ -1,0 +1,337 @@
+{
+  "version": "1.1",
+  "pageCount": 2,
+  "documentLanguage": "cs",
+  "metadata": {
+    "routing": {
+      "pages": [
+        {
+          "page": 1,
+          "route": "atr",
+          "text_layer_verdict": "none",
+          "forced": false,
+          "reason": "no_text_layer"
+        },
+        {
+          "page": 2,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        }
+      ]
+    }
+  },
+  "pages": [
+    {
+      "pageNumber": 1,
+      "width": 595.28,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "renderDpi": 200,
+      "blocks": [
+        {
+          "id": "p1-b0",
+          "type": "header",
+          "bbox": [
+            72,
+            30,
+            523,
+            48
+          ],
+          "readingOrder": 0,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "Hradiště u Nové Vsi — nálezová zpráva"
+        },
+        {
+          "id": "p1-b1",
+          "type": "paragraph",
+          "bbox": [
+            72,
+            70,
+            523,
+            110
+          ],
+          "readingOrder": 1,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "Sonda S1 byla vyhloubena u jižní brány.\nVýplň objektu obsahovala keramiku.¹"
+        },
+        {
+          "id": "p1-b2",
+          "type": "footnote",
+          "bbox": [
+            72,
+            780,
+            523,
+            800
+          ],
+          "readingOrder": 2,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "¹ Keramika je uložena v depozitáři muzea.",
+          "readingOrderRole": "footnote"
+        },
+        {
+          "id": "p1-b3",
+          "type": "paragraph",
+          "bbox": [
+            72,
+            120,
+            523,
+            150
+          ],
+          "readingOrder": 3,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "Nálezy ze sondy shrnuje tabulka 1."
+        },
+        {
+          "id": "p1-b4",
+          "type": "caption",
+          "bbox": [
+            72,
+            160,
+            523,
+            175
+          ],
+          "readingOrder": 4,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "Tab. 1: Nálezy ze sondy S1",
+          "readingOrderRole": "caption",
+          "parentBlockId": "p1-b5"
+        },
+        {
+          "id": "p1-b5",
+          "type": "table",
+          "bbox": [
+            72,
+            180,
+            523,
+            240
+          ],
+          "readingOrder": 5,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "<table><tr><th>Vrstva</th><th>Nálezy</th></tr><tr><td>1</td><td>keramika</td></tr></table>",
+          "captionBlockId": "p1-b4",
+          "cellGrid": {
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "text": "Vrstva",
+                    "isHeader": true
+                  },
+                  {
+                    "text": "Nálezy",
+                    "isHeader": true
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "text": "1"
+                  },
+                  {
+                    "text": "keramika"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "p1-b6",
+          "type": "caption",
+          "bbox": [
+            72,
+            500,
+            380,
+            515
+          ],
+          "readingOrder": 6,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "Obr. 1: Plán sondy S1",
+          "readingOrderRole": "caption",
+          "parentBlockId": "p1-b8"
+        },
+        {
+          "id": "p1-b7",
+          "type": "text",
+          "bbox": [
+            400,
+            260,
+            523,
+            330
+          ],
+          "readingOrder": 7,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "Pozn. red.: plán je zjednodušen.",
+          "readingOrderRole": "sidebar"
+        },
+        {
+          "id": "p1-b8",
+          "type": "figure",
+          "bbox": [
+            72,
+            260,
+            380,
+            490
+          ],
+          "readingOrder": 8,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "captionBlockId": "p1-b6",
+          "children": [
+            "p1-b8.t0"
+          ]
+        },
+        {
+          "id": "p1-b9",
+          "type": "footer",
+          "bbox": [
+            72,
+            810,
+            523,
+            825
+          ],
+          "readingOrder": 9,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "strana 1"
+        },
+        {
+          "id": "p1-b8.t0",
+          "type": "text",
+          "bbox": [
+            90,
+            280,
+            360,
+            470
+          ],
+          "readingOrder": 10,
+          "confidence": 0.95,
+          "sourceEngine": "layout+ocr",
+          "content": "S1\nM 1:50",
+          "readingOrderRole": "figure-text",
+          "parent": "p1-b8"
+        }
+      ]
+    },
+    {
+      "pageNumber": 2,
+      "width": 595.28,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p2-b0",
+          "type": "paragraph",
+          "bbox": [
+            72,
+            70,
+            300,
+            84
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Druhá strana pokračuje popisem sondy S2.",
+          "lines": [
+            {
+              "text": "Druhá strana pokračuje popisem sondy S2.",
+              "bbox": [
+                72,
+                70,
+                300,
+                84
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p2-b1",
+          "type": "footnote",
+          "bbox": [
+            72,
+            780,
+            300,
+            792
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "² Viz plán v příloze.",
+          "lines": [
+            {
+              "text": "² Viz plán v příloze.",
+              "bbox": [
+                72,
+                780,
+                300,
+                792
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p2-b2",
+          "type": "paragraph",
+          "bbox": [
+            310,
+            70,
+            523,
+            84
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "Sonda S2 zachytila zahloubený objekt.²",
+          "lines": [
+            {
+              "text": "Sonda S2 zachytila zahloubený objekt.²",
+              "bbox": [
+                310,
+                70,
+                523,
+                84
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p2-b3",
+          "type": "footer",
+          "bbox": [
+            72,
+            810,
+            523,
+            822
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "content": "strana 2",
+          "lines": [
+            {
+              "text": "strana 2",
+              "bbox": [
+                72,
+                810,
+                523,
+                822
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

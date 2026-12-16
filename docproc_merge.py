@@ -5,7 +5,8 @@ A document with any page digital-convert cannot use goes through the ATR whole, 
 stored but named by its SHA-512 in the builder's paradata (D23). The record keeps the exact lines of
 the text layer where digital-convert could use it (H6, D21), with the layout of the stored docproc (D26):
 
-* **a page digital-convert routed to the ATR** (`needsAtr`) takes the ATR's lines (`text_source: atr`);
+* **a page digital-convert routed to the ATR** (`needsAtr`; in its docproc 1.1, route `atr`, a page it
+  does not list) takes the ATR's lines (`text_source: atr`);
 * **any other page** keeps digital-convert's lines (`text_source: text-layer`, their own box, box
   precision and flags). Each is linked to the ATR block holding the largest share of its box; with no
   overlap, to the nearest block. A nested block wins a tie with its parent (a figure's `.t0` OCR child
@@ -13,8 +14,9 @@ the text layer where digital-convert could use it (H6, D21), with the layout of 
   to, else the block of the line before it (else after it);
 * **an ATR block that no kept line went to** — figure OCR, a scanned insert, text the layer lacks — adds
   its own lines (`text_source: atr`);
-* **the order** is the stored docproc's (H8): the ATR's blocks in `readingOrder`, and digital-convert's
-  order within a block.
+* **the order** is the stored docproc's (H8): the ATR's blocks in the reader's page order (`readingOrder`,
+  footnotes after the body, a caption next to its target; `docproc.py`), and digital-convert's order
+  within a block.
 
 What fails the job (D13, H9), raised as `docproc.DocprocError`:
 
@@ -150,7 +152,7 @@ def _text_layer_page(index: int, atr: Optional[ReadPage], layer: ReadPage) -> Li
     for line, block in zip(layer.lines, links, strict=True):
         kept.setdefault(block.id, []).extend(_relabel([line], "text-layer", block=block.id))
     out: List[ReadLine] = []
-    for block in sorted(blocks, key=lambda b: b.reading_order):
+    for block in blocks:  # the reader's order (docproc.py, ocr-postprocess#14)
         if block.id in kept:
             out.extend(kept[block.id])
         else:
@@ -166,7 +168,10 @@ def merge(stored: ReadDocument, text_layer: ReadDocument) -> Tuple[ReadDocument,
     """Merge the stored (ATR) docproc and digital-convert's docproc of a mixed document. Returns the
     merged document, whose lines carry their own `text_source`, and the pages taken from the ATR.
     Raises `DocprocError` (see the module docstring)."""
-    atr_pages = sorted(index for index, page in text_layer.pages.items() if page.needs_atr)
+    if text_layer.assembled:  # digital-convert's docproc 1.1: its `atr` pages are in the routing only
+        atr_pages = sorted(index for index, route in text_layer.routes.items() if route == "atr")
+    else:
+        atr_pages = sorted(index for index, page in text_layer.pages.items() if page.needs_atr)
     if not atr_pages:
         raise DocprocError(
             "not_mixed",
