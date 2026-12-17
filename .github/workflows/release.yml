@@ -166,10 +166,9 @@ jobs:
           # lang_codes.py: record_scoring.py states a line's language as ISO 639-1 with it
           # (atrium-project#84, D8).
           # schemas/docproc/1.1/: docproc.py validates a docproc 1.1 against the vendored draft
-          # (ARUP-CAS/aiscr-docs-pipeline#21) and its flow profile, read from beside it.
+          # (ARUP-CAS/aiscr-docs-pipeline#21), read from beside it.
           mkdir -p atrium-service/LICENSES atrium-service/schemas/docproc/1.1
-          cp schemas/docproc/1.1/docproc.schema.json schemas/docproc/1.1/docproc.flow.schema.json \
-             atrium-service/schemas/docproc/1.1/
+          cp schemas/docproc/1.1/docproc.schema.json atrium-service/schemas/docproc/1.1/
           cp LICENSES/alto-tools-Apache-2.0.txt atrium-service/LICENSES/
           cp alto_tools.py \
              atrium_document.py \

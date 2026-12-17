@@ -3,7 +3,7 @@ pending #22): one docproc per document, assembled one source per page.
 
 `tests/fixtures/docproc/mixed-six-pages.docproc.json` is the draft's own example, verbatim: pages 1 and 3
 digital-convert's, pages 2, 4 and 5 the ATR's (forced), page 6 blank, and on page 4 the warning
-`possible_caption_loss`. `schemas/docproc/1.1/` holds the vendored draft and digital-convert's flow profile.
+`possible_caption_loss`. `schemas/docproc/1.1/` holds the vendored draft (`7ce06fc`).
 """
 
 from __future__ import annotations
@@ -39,9 +39,9 @@ def _bytes(data: dict) -> bytes:
     return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
-def test_the_vendored_draft_is_the_one_of_ad08eb2_and_the_example_is_its_own():
+def test_the_vendored_draft_is_the_one_of_7ce06fc_and_the_example_is_its_own():
     data = (SCHEMAS / "docproc.schema.json").read_bytes()
-    assert hashlib.sha256(data).hexdigest() == "ef1afb1b151628470c6302afb92b6b563c37b92c689e6897dede2147eddb62c8"
+    assert hashlib.sha256(data).hexdigest() == "70398f2727139b82c074116e753103c138ce511c9fc025db907110da73f49e47"
     assert (SCHEMAS / "examples" / "mixed-six-pages.json").read_bytes() == (
         FIXTURES / "mixed-six-pages.docproc.json"
     ).read_bytes()
@@ -182,7 +182,42 @@ def test_every_gap_or_invalid_field_fails_the_job(change, reason, message):
     assert caught.value.reason == reason
 
 
-def test_a_document_without_geometry_reads_against_the_flow_profile():
+def _without_geometry(block_precision="absent"):
+    """A text-only input as digital-convert writes it since 7ce06fc: no page size, the absence declared."""
+    block = {
+        "id": "p1-b0",
+        "type": "paragraph",
+        "readingOrder": 0,
+        "content": "a,b",
+        "lines": [{"text": "a,b", "bboxPrecision": "absent"}],
+    }
+    if block_precision is not None:
+        block["bboxPrecision"] = block_precision
+    return {
+        "version": "1.1",
+        "pageCount": 1,
+        "metadata": {
+            "routing": {
+                "pages": [{"page": 1, "route": "digital-convert", "text_layer_verdict": "digital", "forced": False}]
+            }
+        },
+        "pages": [{"pageNumber": 1, "blocks": [block]}],
+    }
+
+
+def test_a_document_without_geometry_declares_the_absence():
+    """aiscr-docs-pipeline#21 (7ce06fc): a page without size validates against the draft itself when its
+    blocks and lines declare `bboxPrecision: absent`; a block that says nothing of its missing box fails."""
+    document = read_docproc(_without_geometry())
+    assert [(line.text, line.bbox_precision, line.bbox) for line in document.pages[1].lines] == [
+        ("a,b", "absent", None)
+    ]
+    with pytest.raises(DocprocError) as caught:
+        read_docproc(_without_geometry(block_precision=None))
+    assert caught.value.reason == "invalid_docproc"
+
+
+def test_a_document_without_geometry_reads_against_the_draft():
     data = {
         "version": "1.1",
         "pageCount": 1,
@@ -200,6 +235,7 @@ def test_a_document_without_geometry_reads_against_the_flow_profile():
                         "type": "paragraph",
                         "readingOrder": 0,
                         "content": "a,b",
+                        "bboxPrecision": "absent",
                         "lines": [{"text": "a,b", "bboxPrecision": "absent"}],
                     }
                 ],

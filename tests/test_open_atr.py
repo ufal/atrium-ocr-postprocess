@@ -22,7 +22,7 @@ import atrium_paradata as ap
 import build_record
 from atrium_document import validate_document
 from atrium_paradata import ParadataLogger
-from docproc import is_docproc_1_1, read_docproc
+from docproc import DocprocError, is_docproc_1_1, read_docproc
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "docproc"
 DOCPROC = FIXTURES / "open-atr-91214a1.docproc.json"
@@ -68,6 +68,65 @@ def test_a_grid_cell_with_a_line_break_is_one_line():
     texts = [line.text for line in page.lines if line.block == table["id"]]
     assert "Sonda č. 1\tNálezy" in texts
     assert not any("\n" in text for text in texts)
+
+
+def _classify_like_fasttext(texts):
+    """A stand-in for scoring with fastText's one rule that matters here: it refuses a line holding `\\n`."""
+    out = []
+    for text in texts:
+        if "\n" in text:
+            raise ValueError("predict processes one line at a time (remove '\\n')")
+        out.append({"category": "Clear", "quality_score": 0.9, "lang": "ces_Latn"})
+    return out
+
+
+#: Cluster run 7678818 (16 December): CTX200914045 page 28, a plan's title block read by the open ATR.
+PLAN_CELL = "ČISLO PLANU\n945/3"
+
+
+def _table(data):
+    return next(b for p in data["pages"] for b in p["blocks"] if b.get("type") == "table")
+
+
+def test_the_run_s_plan_cell_is_one_row_line_in_a_grid_and_in_html(tmp_path):
+    """The cell the run stopped on, as a `cellGrid` cell and as an HTML `<td>` (a table without a grid): one row
+    line, its cells joined by a tab, the line break a space; the record builds and every line is scored."""
+    grid = json.loads(_atr_bytes())
+    table = _table(grid)
+    table["cellGrid"]["rows"][0]["cells"][0]["text"] = PLAN_CELL
+    html = json.loads(_atr_bytes())
+    table_html = _table(html)
+    table_html.pop("cellGrid", None)
+    table_html["content"] = (
+        f"<table><tr><td>{PLAN_CELL}</td><td>1 : 200</td></tr><tr><td>Sonda</td><td>2</td></tr></table>"
+    )
+    for name, data, block in (("grid", grid, table), ("html", html, table_html)):
+        page = read_docproc(data).pages[int(block["id"].split("-")[0][1:])]
+        rows = [line.text for line in page.lines if line.block == block["id"]]
+        assert any(row.startswith("ČISLO PLANU 945/3\t") for row in rows), (name, rows)
+        assert not any("\n" in row for row in rows), name
+        built = build_record.build(
+            json.dumps(data).encode("utf-8"),
+            str(tmp_path / name),
+            seed=copy.deepcopy(SEED),
+            classify=_classify_like_fasttext,
+        )
+        record = json.loads(built.data)
+        assert all(line.get("lang") for line in record["lines"]), f"{name}: every line has its language"
+
+
+def test_a_line_with_a_line_break_fails_by_page_and_block():
+    """A producer's line that still holds a line break fails the read, naming page and block, before language ID."""
+    data = json.loads(_atr_bytes())
+    block = next(b for p in data["pages"] for b in p["blocks"] if b.get("lines"))
+    block["lines"][0]["text"] = "první\ndruhá"
+    try:
+        read_docproc(data)
+    except DocprocError as exc:
+        assert exc.reason == "invalid_docproc"
+        assert f"block {block['id']}" in str(exc) and "line break" in str(exc)
+    else:
+        raise AssertionError("a line with a line break must fail the read")
 
 
 def test_the_record_builds_from_it_and_validates(tmp_path):

@@ -2696,3 +2696,25 @@ Documentation only; no code, test or configuration change.
 * **Left:** the acceptance on real ATR outputs (ARÚP's consent); the hub's Q24 (`atrium-project`) still says
   "waiting".
 * **Not pushed.**
+
+## 2026-12-16 — #41 merged: an ATR table cell with a line break read as one line
+
+* **Merged** into `test` and `master` at 19:45 (`cfbe912`): `_grid_rows` passes each `cellGrid` cell through
+  `_cell_text`, as HTML cells were; every check green.
+* **Cluster run 7678818** started at 19:03 on `5afffb0`, before this merge: its nine record failures ("predict
+  processes one line at a time") are this fault.
+
+## 2026-12-17 — the round `test-schema-adapt`: docproc 1.1 at `7ce06fc`, the line-break guard
+
+* **aiscr-docs-pipeline#21 (`7ce06fc`):** one schema for every docproc 1.1; the flow profile removed from the
+  repository and the release bundle; tests: the draft's digest, a document without geometry valid only when it
+  declares `absent`.
+* **The guard:** `docproc._one_line_each` fails a read line holding `\n` with `invalid_docproc`, naming the page and
+  block, before scoring; the module docstring says a cell's line breaks become a space. Tests in
+  `tests/test_open_atr.py`: the run's p. 28 cell in a grid and in HTML (one row line, a tab between cells, every line
+  scored by a stand-in that refuses `\n` as fastText does), and a producer's line with `\n` failing by page and block.
+* **Re-vendored:** `atrium_assemble.py` and its test, registered in `ruff.toml`.
+* **Docs:** `service/README.md` and `docs/usage.md` (cells and the guard). **Logs:** `doc-schema-v2.plan.md`,
+  `14.plan.md`.
+* **Checked:** 1971 passed, 3 skipped (the ceiling); ruff clean.
+* **Not pushed;** `git rm schemas/docproc/1.1/docproc.flow.schema.json` is listed with the delivery.

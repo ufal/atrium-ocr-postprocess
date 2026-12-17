@@ -104,7 +104,9 @@ order is `readingOrder`, except that a figure's text follows its figure, a capti
 and footnotes, sidebars and pull quotes follow the page's body, before its closing footer; a block link that names
 no block of its page fails the build (`invalid_docproc`). A
 table without a `cellGrid` gives its rows from its `content`, an HTML table or a pipe table, one line per row with
-its cells joined by a tab, as a grid does; markup that yields no row fails the build. Every line and page is then
+its cells joined by a tab, as a grid does; markup that yields no row fails the build. A line break inside a cell
+(the open ATR's grid keeps them) is a space, and a line that still holds one fails the build (`invalid_docproc`, by
+page and block) before scoring, never in fastText. Every line and page is then
 scored with the models of `score_record.py`, and the document passes
 run over the whole record, as in the batch pipeline.
 

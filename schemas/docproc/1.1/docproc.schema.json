@@ -235,11 +235,22 @@
       "type": "object",
       "required": [
         "pageNumber",
-        "width",
-        "height",
-        "coordinateUnit",
         "blocks"
       ],
+      "dependentRequired": {
+        "width": [
+          "height",
+          "coordinateUnit"
+        ],
+        "height": [
+          "width",
+          "coordinateUnit"
+        ],
+        "coordinateUnit": [
+          "width",
+          "height"
+        ]
+      },
       "additionalProperties": false,
       "properties": {
         "pageNumber": {
@@ -293,14 +304,69 @@
           "exclusiveMinimum": 0,
           "description": "Original PDF UserUnit if known. Coordinates already include this scale."
         }
-      }
+      },
+      "allOf": [
+        {
+          "$comment": "Only an input without pages (a text file, a spreadsheet) has a page without size. Nothing on such a page has a box: every block and line declares bboxPrecision absent, and no table cell has a bbox. PDF and image pages always have a size.",
+          "if": {
+            "not": {
+              "required": [
+                "width"
+              ]
+            }
+          },
+          "then": {
+            "properties": {
+              "blocks": {
+                "items": {
+                  "required": [
+                    "bboxPrecision"
+                  ],
+                  "properties": {
+                    "bboxPrecision": {
+                      "const": "absent"
+                    },
+                    "lines": {
+                      "items": {
+                        "properties": {
+                          "bboxPrecision": {
+                            "const": "absent"
+                          }
+                        }
+                      }
+                    },
+                    "cellGrid": {
+                      "properties": {
+                        "rows": {
+                          "items": {
+                            "properties": {
+                              "cells": {
+                                "items": {
+                                  "not": {
+                                    "required": [
+                                      "bbox"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "Block": {
       "type": "object",
       "required": [
         "id",
         "type",
-        "bbox",
         "readingOrder"
       ],
       "additionalProperties": false,
@@ -335,6 +401,14 @@
         },
         "bbox": {
           "$ref": "#/$defs/BBox"
+        },
+        "bboxPrecision": {
+          "enum": [
+            "measured",
+            "derived",
+            "absent"
+          ],
+          "description": "How the block box was obtained. `absent`: the input gives the block no place on a page (for example an office drawing the rendering cannot place), so the block has no `bbox`. When omitted, the block has a box."
         },
         "readingOrder": {
           "type": "integer",
@@ -590,6 +664,31 @@
                 "const": "caption"
               }
             }
+          }
+        },
+        {
+          "$comment": "A block has a box unless it declares bboxPrecision absent.",
+          "if": {
+            "required": [
+              "bboxPrecision"
+            ],
+            "properties": {
+              "bboxPrecision": {
+                "const": "absent"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "bbox"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "bbox"
+            ]
           }
         }
       ]

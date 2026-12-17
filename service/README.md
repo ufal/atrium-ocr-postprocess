@@ -291,7 +291,9 @@ curl -X POST "http://localhost:8000/build_record" \
   the block's box (`derived`), and a block without a line break is one line. A table gives one line per `cellGrid`
   row, its cells joined by a tab; a table without a grid gives the same rows from its `content`, read as an HTML
   table (one line per `<tr>`) or a pipe table (its separator row dropped), and table markup that yields no row fails
-  the call. An image block without text gives no line.
+  the call. A line break or tab inside a cell is a space, so a row stays one line with all of its text. A line that
+  still holds a line break (a producer's `lines[].text`) fails the call (`invalid_docproc`, naming its page and
+  block) before scoring. An image block without text gives no line.
 * **Written:** `source` (the seed's identity, and `origin`, `page_count`, `language`), `pages[]` (a row for every
   page of the original: `page_index`, `page`, `content_status`, and `canvas` when docproc gives the page a size),
   `lines[]` (from 1 per page in reading order, each with its docproc `block`, `text_source` and `bbox_precision`)
