@@ -7,7 +7,8 @@ reads a docproc document into the pages and lines the record builder (`build_rec
 **docproc 1.1** (the draft in ARUP-CAS/aiscr-docs-pipeline#21, pending #22) is told by its shape, not its
 version string (digital-convert wrote "1.1" before the draft): `pageCount`, and every routing entry with
 `text_layer_verdict` and `forced`. Such a docproc is validated against the vendored draft
-(`schemas/docproc/1.1/docproc.schema.json`, or for a document without page geometry its flow profile), and:
+(`schemas/docproc/1.1/docproc.schema.json`, at `7ce06fc`; a document without page geometry declares the absence,
+`bboxPrecision: absent`, aiscr-docs-pipeline#21), and:
 
 * its routing lists every page 1..`pageCount` exactly once; a page routed `empty` is not in `pages[]`,
   a page routed `digital-convert` is, and a page routed `atr` is the ATR's page. An `atr` page without a
@@ -44,14 +45,18 @@ with asks 3 and 13 applied (block `lines[]`, the page verdict); it still does, f
   Without a grid that gives a row, the table's `content`, which the schema allows as HTML, a Markdown pipe
   table or plain lines, gives the rows the same way: an HTML table one line per `<tr>` (its `<td>`/`<th>`
   cells joined by a tab), a pipe table one line per row (its separator row dropped, `\\|` kept as text),
-  plain lines as above. Rule 5 is decided on the rows, so a table of several rows is never one unit.
+  plain lines as above. A cell's own line breaks and tabs (the open ATR's `cellGrid` keeps them, and an HTML
+  cell may hold them) become one space, so a row stays one line and nothing in the cell is lost
+  (`_cell_text`). Rule 5 is decided on the rows, so a table of several rows is never one unit.
 * **Image-class blocks** (`image`, `figure`, `chart`, `seal`) give no line unless they carry text.
 * **Failures fail the job** (D13): a block flagged `all_engines_failed` (its text could not be read), a
   page of the original that is neither in `pages[]` nor routed `empty` (H15), a `coordinateUnit`
   other than `pt` or `px` (D28), a block whose `readingOrder` is missing or not an integer (it would
   otherwise sort anywhere), a link (`parent`, `children`, `parentBlockId`, `captionBlockId`) that names
-  no block of its page, more than one, or its own block, blocks linked in a cycle, and a table whose
-  markup gives no row with a cell (`invalid_docproc`).
+  no block of its page, more than one, or its own block, blocks linked in a cycle, a table whose
+  markup gives no row with a cell, and a line that still holds a line break (a producer's `lines[].text`
+  with `\\n`), named by page and block before language ID would refuse it (`invalid_docproc`; cluster run
+  7678818 stopped nine records in fastText's "predict processes one line at a time").
 * **The page's blocks** are kept too, each with its box, reading order and lines, so that the merge of a
   mixed document (`docproc_merge.py`, H6) can link digital-convert's lines to the ATR's blocks.
 
@@ -87,10 +92,10 @@ ROUTE_EMPTY = "empty"
 SOURCE_OF_ROUTE = {ROUTE_DIGITAL: "text-layer", ROUTE_ATR: "atr"}
 
 _SCHEMAS = Path(__file__).resolve().parent / "schemas" / "docproc" / "1.1"
-#: The docproc 1.1 draft, verbatim (ARUP-CAS/aiscr-docs-pipeline@ad08eb2), and digital-convert's flow
-#: profile of it (the same without page sizes and block boxes), for a document without page geometry.
+#: The docproc 1.1 draft, verbatim (ARUP-CAS/aiscr-docs-pipeline@7ce06fc): every docproc 1.1 validates
+#: against it, a document without page geometry included (a page without size, a block declaring
+#: `bboxPrecision: absent`).
 SCHEMA_1_1 = _SCHEMAS / "docproc.schema.json"
-FLOW_SCHEMA_1_1 = _SCHEMAS / "docproc.flow.schema.json"
 
 #: Block types that carry an image, not text (the schema's image class).
 IMAGE_TYPES = frozenset({"image", "figure", "chart", "seal"})
@@ -513,6 +518,18 @@ def _grid_rows(grid: Any) -> Optional[List[str]]:
     return texts if any(text.strip() for text in texts) else None
 
 
+def _one_line_each(lines: List[ReadLine], page: int, block_id: str) -> None:
+    """Every read line is one line: a line break left in one fails the build here, naming its page and
+    block, never later in language ID (fastText refuses it; the record's line is a visual line)."""
+    for line in lines:
+        if "\n" in line.text:
+            raise DocprocError(
+                "invalid_docproc",
+                f"page {page} block {block_id}: a line holds a line break ({line.text[:60]!r}); "
+                "a record line is one visual line",
+            )
+
+
 def _block_lines(block: Dict[str, Any], page: int) -> List[ReadLine]:
     """The lines of one block on page `page` (see the module docstring)."""
     block_id = str(block.get("id") or "")
@@ -575,16 +592,6 @@ def is_docproc_1_1(data: Any) -> bool:
     return bool(rows) and all(isinstance(r, dict) and "text_layer_verdict" in r and "forced" in r for r in rows)
 
 
-def _has_geometry(data: Dict[str, Any]) -> bool:
-    return all(
-        isinstance(page, dict)
-        and page.get("width")
-        and page.get("height")
-        and all(isinstance(b, dict) and "bbox" in b for b in page.get("blocks") or [])
-        for page in data.get("pages") or []
-    )
-
-
 @lru_cache(maxsize=2)
 def _validator(path: str):
     import json  # noqa: PLC0415
@@ -595,11 +602,10 @@ def _validator(path: str):
 
 
 def schema_problems(data: Dict[str, Any]) -> List[str]:
-    """A docproc 1.1's problems against the draft (or, without page geometry, its flow profile)."""
-    schema = SCHEMA_1_1 if _has_geometry(data) else FLOW_SCHEMA_1_1
+    """A docproc 1.1's problems against the draft."""
     return [
         f"{'/'.join(str(p) for p in error.absolute_path) or '(root)'}: {error.message[:160]}"
-        for error in sorted(_validator(str(schema)).iter_errors(data), key=lambda e: list(e.absolute_path))
+        for error in sorted(_validator(str(SCHEMA_1_1)).iter_errors(data), key=lambda e: list(e.absolute_path))
     ]
 
 
@@ -685,6 +691,7 @@ def read_docproc(data: Dict[str, Any], unassembled: bool = False) -> ReadDocumen
         for block in _page_order(blocks, orders, index):
             order = order_of[id(block)]
             lines = _block_lines(block, index)
+            _one_line_each(lines, index, str(block.get("id") or ""))
             page.blocks.append(
                 ReadBlock(
                     id=str(block.get("id") or ""),

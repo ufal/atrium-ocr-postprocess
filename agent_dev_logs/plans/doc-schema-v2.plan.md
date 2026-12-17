@@ -284,6 +284,20 @@ atrium-project#84 round 8 (comment 3's update): `forms` gone, decode verdicts ap
 - `atrium_paradata.py`: the hub's copy with `file_stem` (`<run_id>-<8 hex>_<program>.json`); `docs/reference/paradata.md`.
 - Not changed: the merged summary's name (`<run_id>_pipeline-run.json`), the runner's own file.
 
+## Status — 12-17: docproc 1.1 at `7ce06fc`, the line-break guard, the round `test-schema-adapt`
+
+- **aiscr-docs-pipeline#21 (motyc, 12-17):** the vendored draft at `7ce06fc`; every docproc 1.1 validates against it
+  (`schema_problems`), so `FLOW_SCHEMA_1_1`, `_has_geometry` and `schemas/docproc/1.1/docproc.flow.schema.json` are
+  gone (`git rm`; the release bundle copies the draft alone). A block's declared `absent` needs no reader logic: a
+  block without a box already gives `absent` lines.
+- **Run 7678818** (on `5afffb0`, before #41): 9 records stopped in fastText's "predict processes one line at a time",
+  a `cellGrid` cell's line break (CTX200914045 p. 28, `ČISLO PLANU\n945/3`), which #41 fixed (merged 12-16 19:45).
+  Built now: a line that still holds a line break fails `read_docproc` (`invalid_docproc`, its page and block) before
+  language ID; the p. 28 cell tested as a grid cell and as an HTML cell, with every line scored.
+- **Re-vendored:** `atrium_assemble.py` and its test (aiscr-docs-pipeline#13), with the `ruff.toml` lines.
+- **Left with the ATR (next round):** the ATR's 46 text-layer lines with control characters (CTX202000362) and its
+  tables without lines; the fallback for its `bbox_precision` stays until it writes `bboxPrecision`.
+
 ## Depends on
 
 _(11-19: Kate's and Ronald's answers given; asks 4, 7, 9, 10 and 13 accepted. Still open: the open ATR's schema
