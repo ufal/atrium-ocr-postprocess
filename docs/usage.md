@@ -94,6 +94,12 @@ python3 build_record.py tests/fixtures/docproc/mixed.atr.docproc.json \
     --doc-id CTX000000003 --out-dir out --paradata-dir out/paradata          # a mixed document
 ```
 
+These three are written by hand. The open ATR's real output is there too:
+`CTX000000004.open-atr-6f2082b.docproc.json` and `CTX000000005.open-atr-6f2082b.docproc.json` (with the ATR's crate
+beside each), read from digital-convert's synthetic samples CTX000000004 (a born-digital report: two columns, a
+table, captions, a running header) and CTX000000005 (a typewritten scan). They are digital-convert's PDFs of those
+ids, not this repository's `data_samples/TEXT/` files; the provenance is in `tests/test_open_atr_samples.py`.
+
 With AMČR's seed instead of `--doc-id` (`--seed seed.json`: `doc_id`, `source.sha512`, `filename`, `media_type`), the
 record carries the identity of the original. The record holds `source` (the seed's identity, `origin`,
 `page_count`, `language`), a `pages[]` row for every page of the original (`content_status`, the canvas), `lines[]`
@@ -101,7 +107,9 @@ from 1 per page in docproc's reading order (each with its `block`, `text_source`
 `content.text`, whose passages follow the blocks: a block's lines on consecutive lines, a blank line between
 blocks and between pages. Every block needs an integer `readingOrder`, or the build fails (`invalid_docproc`). The
 order is `readingOrder`, except that a figure's text follows its figure, a caption sits next to its figure or table,
-and footnotes, sidebars and pull quotes follow the page's body, before its closing footer; a block link that names
+and footnotes, sidebars and pull quotes follow the page's body, before its closing footer; the closing footer stays
+last even when `readingOrder` puts a figure after it, as digital-convert numbers a page's figures after its text and
+its footer, so the figure's caption is read before the page number. A block link that names
 no block of its page fails the build (`invalid_docproc`). A
 table without a `cellGrid` gives its rows from its `content`, an HTML table or a pipe table, one line per row with
 its cells joined by a tab, as a grid does; markup that yields no row fails the build. A line break inside a cell

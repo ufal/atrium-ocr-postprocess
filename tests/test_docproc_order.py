@@ -107,6 +107,30 @@ def test_a_footnote_on_the_last_line_of_a_page_without_a_footer_stays_last():
     assert [b.id for b in read_docproc(data).pages[2].blocks] == ["p2-b0", "p2-b2", "p2-b1"]
 
 
+def test_a_figure_numbered_after_the_footer_is_read_before_it_with_its_caption():
+    """digital-convert numbers a page's figures after its text and its footer (its CTX000000004, page 9): the
+    caption linked to such a figure goes with it, and the footer still closes the page."""
+    data = _roles()
+    blocks = data["pages"][1]["blocks"]
+    blocks.append(
+        {"id": "p2-b4", "type": "figure", "bbox": [72, 300, 523, 600], "readingOrder": 4, "captionBlockId": "p2-b5"}
+    )
+    blocks.append(
+        {
+            "id": "p2-b5",
+            "type": "caption",
+            "bbox": [72, 610, 300, 622],
+            "readingOrder": 5,
+            "readingOrderRole": "caption",
+            "parentBlockId": "p2-b4",
+            "content": "Obr. 2: Profil sondy S2",
+        }
+    )
+    page = read_docproc(data).pages[2]
+    assert [block.id for block in page.blocks] == ["p2-b0", "p2-b2", "p2-b4", "p2-b5", "p2-b1", "p2-b3"]
+    assert [line.text for line in page.lines][-3:] == ["Obr. 2: Profil sondy S2", "² Viz plán v příloze.", "strana 2"]
+
+
 def test_a_caption_without_boxes_takes_the_side_its_reading_order_gives():
     """Before docproc 1.1 a block may have no box: the caption's `readingOrder` then says on which side
     of its target it is read."""

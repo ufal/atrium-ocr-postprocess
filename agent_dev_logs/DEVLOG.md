@@ -2718,3 +2718,33 @@ Documentation only; no code, test or configuration change.
   `14.plan.md`.
 * **Checked:** 1971 passed, 3 skipped (the ceiling); ruff clean.
 * **Not pushed;** `git rm schemas/docproc/1.1/docproc.flow.schema.json` is listed with the delivery.
+
+## 2026-12-17 (second round) — #14: the open ATR's output on digital-convert's samples, the acceptance
+
+* **Asked (motyc on #14, 12-17 00:07):** fixtures kept here come from the open ATR run on digital-convert's published
+  samples CTX000000004 and CTX000000005, not on AMČR reports; a case that needs a real report stays out of the
+  repository, its result described on the issue.
+* **The run** (cluster job 7696988, an RTX A4000; `atr_samples_job.sh` beside the chain job): the ATR's command line
+  at aiscr-atr `6f2082b` (the 1.1 writer), PP-DocLayoutV3 `e4f489dc5365` (ONNX), PaddleOCR-VL-1.6 `132c45f` (vLLM
+  0.35.0, bfloat16), each whole PDF at digital-convert `a941eaf`, the pages digital-convert routes `atr` forced. Its
+  checks passed: the crate hashes the bytes, the 1.1 schema, the assemble step, the records. Job 7696984 had landed on
+  a Quadro P5000 (CC 6.1, labelled `gpu_cc7.5`); the job asks for CC 8.0 and checks the card first.
+* **Found:** the reader read the caption of digital-convert's CTX000000004 p. 9 after the page number (the figure is
+  numbered after the footer). The ATR's (for its pull requests): a caption typed `footnote`, a lost page number, a
+  table without cells, a paragraph as one line, LaTeX markup in a line; in its crate the recognizer's version
+  `served` and an unused GLM-OCR.
+* **Built (not pushed):**
+  * `docproc._page_order()`: the closing footers are the `footer` blocks that only footers and image-class blocks
+    follow, so a figure numbered after them is read before them, with its caption; the module docstring,
+    `docs/usage.md` and `service/README.md` say so.
+  * Fixtures `tests/fixtures/docproc/CTX00000000{4,5}.open-atr-6f2082b.{docproc,paradata}.json` and
+    `CTX000000004.digital-convert.docproc.json` (digital-convert's, byte for byte).
+  * `tests/test_open_atr_samples.py`, 16 tests; `tests/test_docproc_order.py`, the closing footers.
+  * `tests/test_open_atr.py`: the plan cell from cluster run 7678818 replaced by CTX000000004's title block, so no AMČR
+    text stays in the repository (also in `plans/doc-schema-v2.plan.md`).
+  * Docs: `docs/usage.md` and `service/README.md` name the real ATR fixtures; `data_samples/README.md` the shared ids.
+* **Checked:** the fast suite, 1988 passed, 3 skipped, 2 xfailed; ruff clean; the hub's `docproc_assert.py` on both
+  fixtures and the assembled CTX000000004, and its `e2e_assert.py --docproc` on that record (the scan's record needs
+  page-classification's block, a later stage). The records built here equal the job's, but for p. 9's fix.
+* **Logs:** plan and digest 14.
+* **Not pushed.**

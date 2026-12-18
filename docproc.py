@@ -32,7 +32,9 @@ with asks 3 and 13 applied (block `lines[]`, the page verdict); it still does, f
   the figure or table it captions, on the side its box is on (else the side its `readingOrder` gives). A
   footnote, a sidebar or a pull quote (`readingOrderRole`, or a `footnote` block without a role, as
   digital-convert writes it) comes after the body, before the page's closing footer. Headers and footers
-  keep their place; `type` decides the order only. `continuedFrom`/`continuedTo` are not read: neither
+  keep their place, but the closing footers stay last: a figure that `readingOrder` puts after them
+  (digital-convert numbers a page's figures after its text and its footer) is read before them, with its
+  caption. `type` decides the order only. `continuedFrom`/`continuedTo` are not read: neither
   producer writes them (aiscr-docs-pipeline#17), so a block continued on the next page is two passages.
   A block's `lines[]`, when the producer gives them, are its lines, each with its own box and its precision
   (`bboxPrecision`; the ATR's `bbox_precision` read the same; a box without one, before 1.1 only,
@@ -294,6 +296,8 @@ def _page_order(blocks: List[Dict[str, Any]], orders: List[int], page: int) -> L
     * a caption (`parentBlockId`) next to the figure or table it captions, on the side it is on;
     * a footnote, a sidebar or a pull quote (`OUT_OF_FLOW_ROLES`, or a `footnote` block without a role),
       with what belongs to it, after the page's body and before its closing `footer` blocks;
+    * the closing `footer` blocks (those that only footers and image-class blocks follow) last: a figure
+      `readingOrder` puts after them is read before them, with its caption;
     * every other block, a header or footer included, where `readingOrder` puts it.
 
     A `parent`, `children`, `parentBlockId` or `captionBlockId` that names no block of the page, more
@@ -345,10 +349,17 @@ def _page_order(blocks: List[Dict[str, Any]], orders: List[int], page: int) -> L
 
     body = [block for block in top if not _out_of_flow(block)]
     aside = [block for block in top if _out_of_flow(block)]
-    closing = len(body)
-    while closing and body[closing - 1].get("type") == "footer":
-        closing -= 1
-    ordered = [block for head in body[:closing] + aside + body[closing:] for block in unit(head)]
+    # The page's closing footers: the `footer` blocks that only footers and image-class blocks follow.
+    # digital-convert numbers a page's figures after its text and its footer, so such a figure, with the
+    # caption it carries, is read before them (digital-convert's CTX000000004, page 9).
+    closing: List[Dict[str, Any]] = []
+    for block in reversed(body):
+        if block.get("type") == "footer":
+            closing.insert(0, block)
+        elif block.get("type") not in IMAGE_TYPES:
+            break
+    flow = [block for block in body if not any(block is footer for footer in closing)]
+    ordered = [block for head in flow + aside + closing for block in unit(head)]
     if len(ordered) != len(ranked):
         placed = {id(block) for block in ordered}
         cycle = [str(block.get("id") or "(no id)") for block in ranked if id(block) not in placed]

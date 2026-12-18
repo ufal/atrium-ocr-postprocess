@@ -291,7 +291,7 @@ atrium-project#84 round 8 (comment 3's update): `forms` gone, decode verdicts ap
   gone (`git rm`; the release bundle copies the draft alone). A block's declared `absent` needs no reader logic: a
   block without a box already gives `absent` lines.
 - **Run 7678818** (on `5afffb0`, before #41): 9 records stopped in fastText's "predict processes one line at a time",
-  a `cellGrid` cell's line break (CTX200914045 p. 28, `ČISLO PLANU\n945/3`), which #41 fixed (merged 12-16 19:45).
+  a `cellGrid` cell's line break (CTX200914045 p. 28, a plan's title block), which #41 fixed (merged 12-16 19:45).
   Built now: a line that still holds a line break fails `read_docproc` (`invalid_docproc`, its page and block) before
   language ID; the p. 28 cell tested as a grid cell and as an HTML cell, with every line scored.
 - **Re-vendored:** `atrium_assemble.py` and its test (aiscr-docs-pipeline#13), with the `ruff.toml` lines.

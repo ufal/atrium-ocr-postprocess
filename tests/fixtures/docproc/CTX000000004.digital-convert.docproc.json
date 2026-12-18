@@ -1,0 +1,1667 @@
+{
+  "version": "1.1",
+  "pageCount": 9,
+  "metadata": {
+    "routing": {
+      "pages": [
+        {
+          "page": 1,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 2,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 3,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 4,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 5,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 6,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 7,
+          "route": "atr",
+          "text_layer_verdict": "none",
+          "forced": false,
+          "reason": "furniture_only: no text layer under the page furniture: images cover 88% of the page and its only text is its running header or footer ('Hradiště u Horní Mezí — zpráva o výzkumu 2024 / 5') — a scanned page that the PDF's producer numbered or stamped"
+        },
+        {
+          "page": 8,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        },
+        {
+          "page": 9,
+          "route": "digital-convert",
+          "text_layer_verdict": "digital",
+          "forced": false
+        }
+      ]
+    }
+  },
+  "pages": [
+    {
+      "pageNumber": 1,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p1-b0",
+          "type": "paragraph",
+          "bbox": [
+            204.1,
+            111.315,
+            391.175,
+            122.315
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Archeologická společnost DEMO, z. s.",
+          "lines": [
+            {
+              "text": "Archeologická společnost DEMO, z. s.",
+              "bbox": [
+                204.1,
+                111.315,
+                391.175,
+                122.315
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p1-b1",
+          "type": "heading",
+          "bbox": [
+            164.731,
+            279.472,
+            430.545,
+            305.472
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "Hradiště u Horní Mezí",
+          "level": 1,
+          "lines": [
+            {
+              "text": "Hradiště u Horní Mezí",
+              "bbox": [
+                164.731,
+                279.472,
+                430.545,
+                305.472
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p1-b2",
+          "type": "heading",
+          "bbox": [
+            107.527,
+            323.157,
+            487.749,
+            338.157
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "Nálezová zpráva ze záchranného výzkumu, sezóna 2024",
+          "level": 3,
+          "lines": [
+            {
+              "text": "Nálezová zpráva ze záchranného výzkumu, sezóna 2024",
+              "bbox": [
+                107.527,
+                323.157,
+                487.749,
+                338.157
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p1-b3",
+          "type": "paragraph",
+          "bbox": [
+            215.334,
+            410.59,
+            379.942,
+            462.59
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "content": "Akce č. A123/2024\nZpracoval: Jan Novotný\nSpolupracovala: Eva Procházková",
+          "lines": [
+            {
+              "text": "Akce č. A123/2024",
+              "bbox": [
+                250.815,
+                410.59,
+                344.46,
+                422.59
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "Zpracoval: Jan Novotný",
+              "bbox": [
+                239.653,
+                430.59,
+                355.622,
+                442.59
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "Spolupracovala: Eva Procházková",
+              "bbox": [
+                215.334,
+                450.59,
+                379.942,
+                462.59
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p1-b4",
+          "type": "paragraph",
+          "bbox": [
+            234.652,
+            722.48,
+            360.623,
+            734.48
+          ],
+          "readingOrder": 4,
+          "confidence": 1.0,
+          "content": "Horní Mez, prosinec 2024",
+          "lines": [
+            {
+              "text": "Horní Mez, prosinec 2024",
+              "bbox": [
+                234.652,
+                722.48,
+                360.623,
+                734.48
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 2,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p2-b0",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            97.367,
+            119.789,
+            113.367
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Obsah",
+          "level": 2,
+          "lines": [
+            {
+              "text": "Obsah",
+              "bbox": [
+                70.0,
+                97.367,
+                119.789,
+                113.367
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p2-b1",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            141.374,
+            525.276,
+            284.374
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "1. Poloha lokality a důvod výzkumu ................................................................................................... 1\n2. Metodika výzkumu .......................................................................................................................... 1\n3. Popis zjištěných situací .................................................................................................................... 2\n4. Soupis objektů ................................................................................................................................. 3\n5. Nálezy .............................................................................................................................................. 6\n6. Závěr ................................................................................................................................................ 6\nPříloha 1: Fotodokumentace ................................................................................................................ 7",
+          "lines": [
+            {
+              "text": "1. Poloha lokality a důvod výzkumu ................................................................................................... 1",
+              "bbox": [
+                70.0,
+                141.374,
+                525.276,
+                152.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "2. Metodika výzkumu .......................................................................................................................... 1",
+              "bbox": [
+                70.0,
+                163.374,
+                525.276,
+                174.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "3. Popis zjištěných situací .................................................................................................................... 2",
+              "bbox": [
+                70.0,
+                185.374,
+                525.276,
+                196.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "4. Soupis objektů ................................................................................................................................. 3",
+              "bbox": [
+                70.0,
+                207.374,
+                525.276,
+                218.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "5. Nálezy .............................................................................................................................................. 6",
+              "bbox": [
+                70.0,
+                229.374,
+                525.276,
+                240.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "6. Závěr ................................................................................................................................................ 6",
+              "bbox": [
+                70.0,
+                251.374,
+                525.276,
+                262.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "Příloha 1: Fotodokumentace ................................................................................................................ 7",
+              "bbox": [
+                70.0,
+                273.374,
+                525.276,
+                284.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 3,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p3-b0",
+          "type": "header",
+          "bbox": [
+            70.0,
+            33.289,
+            255.659,
+            41.789
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+          "lines": [
+            {
+              "text": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+              "bbox": [
+                70.0,
+                33.289,
+                255.659,
+                41.789
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p3-b1",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            81.374,
+            238.094,
+            92.374
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "1. Poloha lokality a důvod výzkumu",
+          "level": 3,
+          "lines": [
+            {
+              "text": "1. Poloha lokality a důvod výzkumu",
+              "bbox": [
+                70.0,
+                81.374,
+                238.094,
+                92.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p3-b2",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            101.374,
+            506.181,
+            141.374
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "Záchranný výzkum proběhl v červnu a červenci 2024 na jižním svahu hradiště u Horní Mezí, v\nmístě plánované přístavby hospodářské budovy. Plocha stavby měřila 420 m²; výzkum zachytil její\nseverní část v rozsahu dvou sond.",
+          "lines": [
+            {
+              "text": "Záchranný výzkum proběhl v červnu a červenci 2024 na jižním svahu hradiště u Horní Mezí, v",
+              "bbox": [
+                88.0,
+                101.374,
+                505.866,
+                112.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "místě plánované přístavby hospodářské budovy. Plocha stavby měřila 420 m²; výzkum zachytil její",
+              "bbox": [
+                70.0,
+                115.874,
+                506.181,
+                126.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "severní část v rozsahu dvou sond.",
+              "bbox": [
+                70.0,
+                130.374,
+                217.855,
+                141.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p3-b3",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            148.874,
+            520.867,
+            174.374
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "content": "Lokalita leží na ostrožně nad soutokem dvou potoků v nadmořské výšce 412 m. Valové těleso je v\nterénu patrné jen na severní straně, jižní část byla v minulosti rozorána.",
+          "lines": [
+            {
+              "text": "Lokalita leží na ostrožně nad soutokem dvou potoků v nadmořské výšce 412 m. Valové těleso je v",
+              "bbox": [
+                88.0,
+                148.874,
+                520.867,
+                159.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "terénu patrné jen na severní straně, jižní část byla v minulosti rozorána.",
+              "bbox": [
+                70.0,
+                163.374,
+                383.693,
+                174.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p3-b4",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            191.874,
+            172.368,
+            202.874
+          ],
+          "readingOrder": 4,
+          "confidence": 1.0,
+          "content": "2. Metodika výzkumu",
+          "level": 3,
+          "lines": [
+            {
+              "text": "2. Metodika výzkumu",
+              "bbox": [
+                70.0,
+                191.874,
+                172.368,
+                202.874
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p3-b5",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            211.874,
+            493.086,
+            251.874
+          ],
+          "readingOrder": 5,
+          "confidence": 1.0,
+          "content": "Ornice byla odstraněna mechanizací pod dohledem archeologa. Objekty byly vybírány po\npolovinách, výplň byla prosívána. Kresebná dokumentace vznikla v měřítku 1:20 a 1:50, poloha\nsond byla zaměřena totální stanicí v systému S-JTSK.",
+          "lines": [
+            {
+              "text": "Ornice byla odstraněna mechanizací pod dohledem archeologa. Objekty byly vybírány po",
+              "bbox": [
+                88.0,
+                211.874,
+                482.947,
+                222.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "polovinách, výplň byla prosívána. Kresebná dokumentace vznikla v měřítku 1:20 a 1:50, poloha",
+              "bbox": [
+                70.0,
+                226.374,
+                493.086,
+                237.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "sond byla zaměřena totální stanicí v systému S-JTSK.",
+              "bbox": [
+                70.0,
+                240.874,
+                307.069,
+                251.874
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p3-b6",
+          "type": "footer",
+          "bbox": [
+            295.138,
+            802.048,
+            300.138,
+            812.048
+          ],
+          "readingOrder": 6,
+          "confidence": 1.0,
+          "content": "1",
+          "lines": [
+            {
+              "text": "1",
+              "bbox": [
+                295.138,
+                802.048,
+                300.138,
+                812.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 4,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p4-b0",
+          "type": "header",
+          "bbox": [
+            70.0,
+            33.289,
+            255.659,
+            41.789
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+          "lines": [
+            {
+              "text": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+              "bbox": [
+                70.0,
+                33.289,
+                255.659,
+                41.789
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p4-b1",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            81.374,
+            189.775,
+            92.374
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "3. Popis zjištěných situací",
+          "level": 3,
+          "lines": [
+            {
+              "text": "3. Popis zjištěných situací",
+              "bbox": [
+                70.0,
+                81.374,
+                189.775,
+                92.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p4-b2",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            101.374,
+            285.237,
+            170.374
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "Sonda I (5 × 4 m) zachytila pod ornicí hnědou\nhlinitou vrstvu o mocnosti 30–40 cm, která\nobsahovala drobné zlomky keramiky a\nmazanice. Pod ní se rýsovalo podloží tvořené\nžlutou sprašovou hlínou.",
+          "lines": [
+            {
+              "text": "Sonda I (5 × 4 m) zachytila pod ornicí hnědou",
+              "bbox": [
+                82.0,
+                101.374,
+                285.237,
+                112.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "hlinitou vrstvu o mocnosti 30–40 cm, která",
+              "bbox": [
+                70.0,
+                115.874,
+                259.729,
+                126.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "obsahovala drobné zlomky keramiky a",
+              "bbox": [
+                70.0,
+                130.374,
+                240.446,
+                141.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "mazanice. Pod ní se rýsovalo podloží tvořené",
+              "bbox": [
+                70.0,
+                144.874,
+                269.472,
+                155.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "žlutou sprašovou hlínou.",
+              "bbox": [
+                70.0,
+                159.374,
+                178.464,
+                170.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p4-b3",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            177.874,
+            275.365,
+            217.874
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "content": "V západní části sondy se objevil mělký žlab\norientovaný ve směru S–J, jehož výplň tvořila\ntmavá humózní hlína s uhlíky.",
+          "lines": [
+            {
+              "text": "V západní části sondy se objevil mělký žlab",
+              "bbox": [
+                82.0,
+                177.874,
+                275.365,
+                188.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "orientovaný ve směru S–J, jehož výplň tvořila",
+              "bbox": [
+                70.0,
+                192.374,
+                272.544,
+                203.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "tmavá humózní hlína s uhlíky.",
+              "bbox": [
+                70.0,
+                206.874,
+                203.509,
+                217.874
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p4-b4",
+          "type": "paragraph",
+          "bbox": [
+            309.638,
+            101.374,
+            524.875,
+            155.874
+          ],
+          "readingOrder": 4,
+          "confidence": 1.0,
+          "content": "Sonda II (6 × 5 m) byla položena k úpatí valu.\nZachytila tři zahloubené objekty, z nichž\nobjekt 3 byl nejrozsáhlejší a obsahoval vrstvu\npropáleného kamene.",
+          "lines": [
+            {
+              "text": "Sonda II (6 × 5 m) byla položena k úpatí valu.",
+              "bbox": [
+                321.638,
+                101.374,
+                524.875,
+                112.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "Zachytila tři zahloubené objekty, z nichž",
+              "bbox": [
+                309.638,
+                115.874,
+                489.231,
+                126.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "objekt 3 byl nejrozsáhlejší a obsahoval vrstvu",
+              "bbox": [
+                309.638,
+                130.374,
+                510.651,
+                141.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "propáleného kamene.",
+              "bbox": [
+                309.638,
+                144.874,
+                403.707,
+                155.874
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p4-b5",
+          "type": "paragraph",
+          "bbox": [
+            309.638,
+            163.374,
+            514.406,
+            203.374
+          ],
+          "readingOrder": 5,
+          "confidence": 1.0,
+          "content": "Mocnost kulturní vrstvy činila v sondě II až\n40 cm. Ve vrstvě se nacházely zlomky nádob,\nzvířecí kosti a několik železných předmětů.",
+          "lines": [
+            {
+              "text": "Mocnost kulturní vrstvy činila v sondě II až",
+              "bbox": [
+                321.638,
+                163.374,
+                514.406,
+                174.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "40 cm. Ve vrstvě se nacházely zlomky nádob,",
+              "bbox": [
+                309.638,
+                177.874,
+                511.543,
+                188.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "zvířecí kosti a několik železných předmětů.",
+              "bbox": [
+                309.638,
+                192.374,
+                500.838,
+                203.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p4-b6",
+          "type": "footer",
+          "bbox": [
+            295.138,
+            802.048,
+            300.138,
+            812.048
+          ],
+          "readingOrder": 6,
+          "confidence": 1.0,
+          "content": "2",
+          "lines": [
+            {
+              "text": "2",
+              "bbox": [
+                295.138,
+                802.048,
+                300.138,
+                812.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 5,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p5-b0",
+          "type": "header",
+          "bbox": [
+            70.0,
+            33.289,
+            255.659,
+            41.789
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+          "lines": [
+            {
+              "text": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+              "bbox": [
+                70.0,
+                33.289,
+                255.659,
+                41.789
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p5-b1",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            81.374,
+            151.001,
+            92.374
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "4. Soupis objektů",
+          "level": 3,
+          "lines": [
+            {
+              "text": "4. Soupis objektů",
+              "bbox": [
+                70.0,
+                81.374,
+                151.001,
+                92.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p5-b2",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            102.158,
+            216.377,
+            112.158
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "Tab. 1. Soupis objektů ze sond I a II.",
+          "lines": [
+            {
+              "text": "Tab. 1. Soupis objektů ze sond I a II.",
+              "bbox": [
+                70.0,
+                102.158,
+                216.377,
+                112.158
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p5-b3",
+          "type": "table",
+          "bbox": [
+            74.0,
+            128.158,
+            508.146,
+            238.158
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "content": "Objekt\tSonda\tTyp\tRozměry (cm)\tHloubka (cm)\tDatace\n1\tII\tjáma\t160 × 110\t45\traný středověk\n2\tII\tkůlová jamka\t40 × 38\t30\traný středověk\n3\tII\tzahloubená stavba\t320 × 260\t70\t9.–10. stol.\n4\tI\tžlab\t450 × 35\t18\tnedatováno\n5\tI\tkůlová jamka\t36 × 34\t22\tnedatováno",
+          "cellGrid": {
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "text": "Objekt",
+                    "isHeader": true
+                  },
+                  {
+                    "text": "Sonda",
+                    "isHeader": true
+                  },
+                  {
+                    "text": "Typ",
+                    "isHeader": true
+                  },
+                  {
+                    "text": "Rozměry (cm)",
+                    "isHeader": true
+                  },
+                  {
+                    "text": "Hloubka (cm)",
+                    "isHeader": true
+                  },
+                  {
+                    "text": "Datace",
+                    "isHeader": true
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "text": "1"
+                  },
+                  {
+                    "text": "II"
+                  },
+                  {
+                    "text": "jáma"
+                  },
+                  {
+                    "text": "160 × 110"
+                  },
+                  {
+                    "text": "45"
+                  },
+                  {
+                    "text": "raný středověk"
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "text": "2"
+                  },
+                  {
+                    "text": "II"
+                  },
+                  {
+                    "text": "kůlová jamka"
+                  },
+                  {
+                    "text": "40 × 38"
+                  },
+                  {
+                    "text": "30"
+                  },
+                  {
+                    "text": "raný středověk"
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "text": "3"
+                  },
+                  {
+                    "text": "II"
+                  },
+                  {
+                    "text": "zahloubená stavba"
+                  },
+                  {
+                    "text": "320 × 260"
+                  },
+                  {
+                    "text": "70"
+                  },
+                  {
+                    "text": "9.–10. stol."
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "text": "4"
+                  },
+                  {
+                    "text": "I"
+                  },
+                  {
+                    "text": "žlab"
+                  },
+                  {
+                    "text": "450 × 35"
+                  },
+                  {
+                    "text": "18"
+                  },
+                  {
+                    "text": "nedatováno"
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "text": "5"
+                  },
+                  {
+                    "text": "I"
+                  },
+                  {
+                    "text": "kůlová jamka"
+                  },
+                  {
+                    "text": "36 × 34"
+                  },
+                  {
+                    "text": "22"
+                  },
+                  {
+                    "text": "nedatováno"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "p5-b4",
+          "type": "footer",
+          "bbox": [
+            295.138,
+            802.048,
+            300.138,
+            812.048
+          ],
+          "readingOrder": 4,
+          "confidence": 1.0,
+          "content": "3",
+          "lines": [
+            {
+              "text": "3",
+              "bbox": [
+                295.138,
+                802.048,
+                300.138,
+                812.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 6,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p6-b0",
+          "type": "header",
+          "bbox": [
+            70.0,
+            33.289,
+            255.659,
+            41.789
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+          "lines": [
+            {
+              "text": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+              "bbox": [
+                70.0,
+                33.289,
+                255.659,
+                41.789
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p6-b1",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            534.048,
+            361.88,
+            544.048
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "Obr. 1. Sonda II, pohled na objekt 3 od jihu.",
+          "lines": [
+            {
+              "text": "Obr. 1. Sonda II, pohled na objekt 3 od jihu.",
+              "bbox": [
+                70.0,
+                534.048,
+                361.88,
+                544.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p6-b2",
+          "type": "footer",
+          "bbox": [
+            295.138,
+            802.048,
+            300.138,
+            812.048
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "4",
+          "lines": [
+            {
+              "text": "4",
+              "bbox": [
+                295.138,
+                802.048,
+                300.138,
+                812.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p6-b3",
+          "type": "figure",
+          "bbox": [
+            70.0,
+            185.61,
+            525.28,
+            511.89
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "flags": [
+            "source:raster"
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 8,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p8-b0",
+          "type": "header",
+          "bbox": [
+            70.0,
+            33.289,
+            255.659,
+            41.789
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+          "lines": [
+            {
+              "text": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+              "bbox": [
+                70.0,
+                33.289,
+                255.659,
+                41.789
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b1",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            81.374,
+            112.765,
+            92.374
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "5. Nálezy",
+          "level": 3,
+          "lines": [
+            {
+              "text": "5. Nálezy",
+              "bbox": [
+                70.0,
+                81.374,
+                112.765,
+                92.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b2",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            101.374,
+            523.29,
+            141.374
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "Soubor nálezů tvoří 214 zlomků keramiky, 36 zvířecích kostí, 3 železné předměty a vzorky uhlíků.\nKeramika je převážně hrnčířská, s vlnicí a rytými liniemi na plecích, a pochází z raného\nstředověku.",
+          "lines": [
+            {
+              "text": "Soubor nálezů tvoří 214 zlomků keramiky, 36 zvířecích kostí, 3 železné předměty a vzorky uhlíků.",
+              "bbox": [
+                88.0,
+                101.374,
+                523.29,
+                112.374
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "Keramika je převážně hrnčířská, s vlnicí a rytými liniemi na plecích, a pochází z raného",
+              "bbox": [
+                70.0,
+                115.874,
+                456.67,
+                126.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "středověku.",
+              "bbox": [
+                70.0,
+                130.374,
+                121.015,
+                141.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b3",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            148.874,
+            511.043,
+            174.374
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "content": "Z výplně objektu 3 pochází železný nůž s řapem a přeslen z jemně plavené hlíny. Soubor nálezů\nbyl uložen v depozitáři pod přírůstkovým číslem A123/2024.",
+          "lines": [
+            {
+              "text": "Z výplně objektu 3 pochází železný nůž s řapem a přeslen z jemně plavené hlíny. Soubor nálezů",
+              "bbox": [
+                88.0,
+                148.874,
+                511.043,
+                159.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "byl uložen v depozitáři pod přírůstkovým číslem A123/2024.",
+              "bbox": [
+                70.0,
+                163.374,
+                338.845,
+                174.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b4",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            191.874,
+            109.102,
+            202.874
+          ],
+          "readingOrder": 4,
+          "confidence": 1.0,
+          "content": "6. Závěr",
+          "level": 3,
+          "lines": [
+            {
+              "text": "6. Závěr",
+              "bbox": [
+                70.0,
+                191.874,
+                109.102,
+                202.874
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b5",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            211.874,
+            524.842,
+            237.374
+          ],
+          "readingOrder": 5,
+          "confidence": 1.0,
+          "content": "Výzkum potvrdil osídlení jižního svahu hradiště v raném středověku. Zahloubená stavba v sondě II\nje zatím jediným dokladem obytné zástavby mimo opevněnou plochu.",
+          "lines": [
+            {
+              "text": "Výzkum potvrdil osídlení jižního svahu hradiště v raném středověku. Zahloubená stavba v sondě II",
+              "bbox": [
+                88.0,
+                211.874,
+                524.842,
+                222.874
+              ],
+              "bboxPrecision": "measured"
+            },
+            {
+              "text": "je zatím jediným dokladem obytné zástavby mimo opevněnou plochu.",
+              "bbox": [
+                70.0,
+                226.374,
+                378.843,
+                237.374
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b6",
+          "type": "heading",
+          "bbox": [
+            70.0,
+            254.874,
+            119.484,
+            265.874
+          ],
+          "readingOrder": 6,
+          "confidence": 1.0,
+          "content": "Literatura",
+          "level": 3,
+          "lines": [
+            {
+              "text": "Literatura",
+              "bbox": [
+                70.0,
+                254.874,
+                119.484,
+                265.874
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b7",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            275.658,
+            352.461,
+            285.658
+          ],
+          "readingOrder": 7,
+          "confidence": 1.0,
+          "content": "Novotný, J. 2021: Hradiště u Horní Mezí. Zpravodaj DEMO 7, 11–19.",
+          "lines": [
+            {
+              "text": "Novotný, J. 2021: Hradiště u Horní Mezí. Zpravodaj DEMO 7, 11–19.",
+              "bbox": [
+                70.0,
+                275.658,
+                352.461,
+                285.658
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b8",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            292.658,
+            420.762,
+            302.658
+          ],
+          "readingOrder": 8,
+          "confidence": 1.0,
+          "content": "Procházková, E. 2023: Keramika z ostrožny nad Horní Mezí. Sborník DEMO 2, 45–60.",
+          "lines": [
+            {
+              "text": "Procházková, E. 2023: Keramika z ostrožny nad Horní Mezí. Sborník DEMO 2, 45–60.",
+              "bbox": [
+                70.0,
+                292.658,
+                420.762,
+                302.658
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p8-b9",
+          "type": "footer",
+          "bbox": [
+            295.138,
+            802.048,
+            300.138,
+            812.048
+          ],
+          "readingOrder": 9,
+          "confidence": 1.0,
+          "content": "6",
+          "lines": [
+            {
+              "text": "6",
+              "bbox": [
+                295.138,
+                802.048,
+                300.138,
+                812.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pageNumber": 9,
+      "width": 595.276,
+      "height": 841.89,
+      "coordinateUnit": "pt",
+      "rotation": 0,
+      "blocks": [
+        {
+          "id": "p9-b0",
+          "type": "header",
+          "bbox": [
+            70.0,
+            33.289,
+            255.659,
+            41.789
+          ],
+          "readingOrder": 0,
+          "confidence": 1.0,
+          "content": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+          "lines": [
+            {
+              "text": "Hradiště u Horní Mezí — zpráva o výzkumu 2024",
+              "bbox": [
+                70.0,
+                33.289,
+                255.659,
+                41.789
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p9-b1",
+          "type": "paragraph",
+          "bbox": [
+            70.0,
+            80.525,
+            231.355,
+            92.525
+          ],
+          "readingOrder": 1,
+          "confidence": 1.0,
+          "content": "Příloha 1: Fotodokumentace",
+          "lines": [
+            {
+              "text": "Příloha 1: Fotodokumentace",
+              "bbox": [
+                70.0,
+                80.525,
+                231.355,
+                92.525
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p9-b2",
+          "type": "caption",
+          "bbox": [
+            70.0,
+            554.048,
+            317.192,
+            564.048
+          ],
+          "readingOrder": 2,
+          "confidence": 1.0,
+          "content": "Obr. 2. Sonda I, západní profil s vrstvou hnědé hlinité výplně.",
+          "lines": [
+            {
+              "text": "Obr. 2. Sonda I, západní profil s vrstvou hnědé hlinité výplně.",
+              "bbox": [
+                70.0,
+                554.048,
+                317.192,
+                564.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ],
+          "readingOrderRole": "caption",
+          "parentBlockId": "p9-b4"
+        },
+        {
+          "id": "p9-b3",
+          "type": "footer",
+          "bbox": [
+            295.138,
+            802.048,
+            300.138,
+            812.048
+          ],
+          "readingOrder": 3,
+          "confidence": 1.0,
+          "content": "7",
+          "lines": [
+            {
+              "text": "7",
+              "bbox": [
+                295.138,
+                802.048,
+                300.138,
+                812.048
+              ],
+              "bboxPrecision": "measured"
+            }
+          ]
+        },
+        {
+          "id": "p9-b4",
+          "type": "figure",
+          "bbox": [
+            70.0,
+            215.61,
+            525.28,
+            541.89
+          ],
+          "readingOrder": 4,
+          "confidence": 1.0,
+          "flags": [
+            "source:raster"
+          ],
+          "captionBlockId": "p9-b2"
+        }
+      ]
+    }
+  ]
+}
