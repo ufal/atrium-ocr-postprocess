@@ -535,8 +535,9 @@ def _grid_rows(grid: Any) -> Optional[List[str]]:
 
 #: What XML 1.0 cannot carry, even as a character reference: C0 controls but tab, line feed and carriage
 #: return, and the noncharacters U+FFFE and U+FFFF (PDFium's text API writes `\\x02` and U+FFFE for a
-#: hyphen at a line end, and a font without /ToUnicode gives other C0 codes).
-_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+#: hyphen at a line end, and a font without /ToUnicode gives other C0 codes). A set of code points, not a
+#: regex range (CodeQL's py/overly-large-range reads `\\x0e-\\x1f` as suspicious).
+_NOT_XML = frozenset([chr(code) for code in range(0x20) if code not in (0x09, 0x0A, 0x0D)] + ["\ufffe", "\uffff"])
 
 
 def _one_line_each(lines: List[ReadLine], page: int, block_id: str) -> None:
@@ -552,7 +553,7 @@ def _one_line_each(lines: List[ReadLine], page: int, block_id: str) -> None:
                 f"page {page} block {block_id}: a line holds a line break ({line.text[:60]!r}); "
                 "a record line is one visual line",
             )
-        found = sorted(set(_NOT_XML.findall(line.text)))
+        found = sorted({char for char in line.text if char in _NOT_XML})
         if found:
             codes = ", ".join(f"U+{ord(c):04X}" for c in found)
             raise DocprocError(

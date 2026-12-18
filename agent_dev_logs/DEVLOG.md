@@ -2759,9 +2759,11 @@ Documentation only; no code, test or configuration change.
   and carriage return, or U+FFFE/U+FFFF (`_NOT_XML`): `invalid_docproc`, naming page, block and code points, before
   language ID. Nothing is replaced: the producer reads that text again (the ATR's text-layer judge, for its pull
   requests). The module docstring and `docs/usage.md` list it with the line-break guard.
-* **Tests:** `tests/test_open_atr.py`: `\x02`, `\x05` and U+FFFE fail by page, block and code point; a tab-joined row,
-  U+FFFD and a soft hyphen pass.
-* **Checked:** the fast suite, 1992 passed, 5 skipped, 2 xfailed (1990 before: the two new tests); ruff clean. The
+* **Tests:** `tests/test_open_atr.py`: `\x02`, `\x05`, `\x00`, `\x0b`, `\x1f`, U+FFFE and U+FFFF fail by page, block and
+  code point; a tab-joined row, U+FFFD and a soft hyphen pass; the refused set is exactly those 31 code points.
+* **CodeQL on #44** (`py/overly-large-range`, alert 2756): the character class's range `\x0e-\x1f` read as suspicious.
+  `_NOT_XML` is now a set of code points, not a regex; the same characters are refused.
+* **Checked:** the fast suite, 1993 passed, 5 skipped, 2 xfailed (1990 before: the three new tests); ruff clean. The
   run's docprocs rebuilt with `--no-score`: 44 records build (R1 assembled, R4 and R5 the ATR's), and CTX202000362's
   R4 and R5 fail at the record, naming p. 79 block p79-b0 (U+0008) and p. 4 block p4-b2 (U+0002).
 * **Not pushed.**

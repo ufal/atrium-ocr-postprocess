@@ -20,6 +20,7 @@ from pathlib import Path
 
 import atrium_paradata as ap
 import build_record
+import docproc
 from atrium_document import validate_document
 from atrium_paradata import ParadataLogger
 from docproc import DocprocError, is_docproc_1_1, read_docproc
@@ -135,7 +136,16 @@ def test_a_line_with_control_characters_fails_by_page_block_and_code_point():
     """A line holding a character XML cannot carry fails the read, naming page, block and code point, before
     nlp-enrich's TEITOK would write XML that is not well-formed (cluster run 7696912, CTX202000362: the open ATR
     kept PDFium's codes from a garbled text layer). PDFium's end-of-line hyphen (`\\x02`, U+FFFE) is one of them."""
-    for text, code in (("Archeologick\x02", "U+0002"), ("v\x05zkum", "U+0005"), ("roz\ufffe", "U+FFFE")):
+    cases = (
+        ("Archeologick\x02", "U+0002"),
+        ("v\x05zkum", "U+0005"),
+        ("roz\ufffe", "U+FFFE"),
+        ("\x00a", "U+0000"),
+        ("a\x0bb", "U+000B"),
+        ("a\x1fb", "U+001F"),
+        ("a\uffffb", "U+FFFF"),
+    )
+    for text, code in cases:
         data = json.loads(_atr_bytes())
         block = next(b for p in data["pages"] for b in p["blocks"] if b.get("lines"))
         block["lines"][0]["text"] = text
@@ -156,6 +166,12 @@ def test_tabs_and_ordinary_text_pass_the_xml_check():
     block["lines"][0]["text"] = "Sonda\tNálezy \ufffd po\u00adkračování"
     page = read_docproc(data).pages[int(block["id"].split("-")[0][1:])]
     assert "Sonda\tNálezy \ufffd po\u00adkračování" in [line.text for line in page.lines]
+
+
+def test_the_refused_characters_are_exactly_those_xml_cannot_carry():
+    """The C0 controls but tab, line feed and carriage return, and U+FFFE and U+FFFF: 31 code points, no more."""
+    assert docproc._NOT_XML == frozenset(chr(c) for c in [*range(0x09), 0x0B, 0x0C, *range(0x0E, 0x20), 0xFFFE, 0xFFFF])
+    assert not {"\t", "\n", "\r", " ", "\u007f", "\ufffd", "\u00ad"} & docproc._NOT_XML
 
 
 def test_the_record_builds_from_it_and_validates(tmp_path):
