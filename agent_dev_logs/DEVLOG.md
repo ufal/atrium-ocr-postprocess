@@ -2748,3 +2748,20 @@ Documentation only; no code, test or configuration change.
   page-classification's block, a later stage). The records built here equal the job's, but for p. 9's fix.
 * **Logs:** plan and digest 14.
 * **Not pushed.**
+
+## 2026-12-18 — a read line holding characters XML cannot carry fails the build
+
+* **Found (cluster run 7696912, 12-18):** CTX202000362's R4 and R5 records (the ATR's own docproc, no assemble step)
+  held 45 lines with PDFium's `\x01`-`\x08`: the open ATR read that report's garbled text layer itself. The record
+  schema lets them through; nlp-enrich's TEITOK, XML, was not well-formed, and both chains stopped at 70_nlp. R1 is
+  clean: digital-convert sends those pages to the ATR's OCR.
+* **Built (not pushed):** `docproc._one_line_each` also refuses a line with a C0 control other than tab, line feed
+  and carriage return, or U+FFFE/U+FFFF (`_NOT_XML`): `invalid_docproc`, naming page, block and code points, before
+  language ID. Nothing is replaced: the producer reads that text again (the ATR's text-layer judge, for its pull
+  requests). The module docstring and `docs/usage.md` list it with the line-break guard.
+* **Tests:** `tests/test_open_atr.py`: `\x02`, `\x05` and U+FFFE fail by page, block and code point; a tab-joined row,
+  U+FFFD and a soft hyphen pass.
+* **Checked:** the fast suite, 1992 passed, 5 skipped, 2 xfailed (1990 before: the two new tests); ruff clean. The
+  run's docprocs rebuilt with `--no-score`: 44 records build (R1 assembled, R4 and R5 the ATR's), and CTX202000362's
+  R4 and R5 fail at the record, naming p. 79 block p79-b0 (U+0008) and p. 4 block p4-b2 (U+0002).
+* **Not pushed.**

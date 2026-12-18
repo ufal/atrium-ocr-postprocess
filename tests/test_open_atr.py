@@ -131,6 +131,33 @@ def test_a_line_with_a_line_break_fails_by_page_and_block():
         raise AssertionError("a line with a line break must fail the read")
 
 
+def test_a_line_with_control_characters_fails_by_page_block_and_code_point():
+    """A line holding a character XML cannot carry fails the read, naming page, block and code point, before
+    nlp-enrich's TEITOK would write XML that is not well-formed (cluster run 7696912, CTX202000362: the open ATR
+    kept PDFium's codes from a garbled text layer). PDFium's end-of-line hyphen (`\\x02`, U+FFFE) is one of them."""
+    for text, code in (("Archeologick\x02", "U+0002"), ("v\x05zkum", "U+0005"), ("roz\ufffe", "U+FFFE")):
+        data = json.loads(_atr_bytes())
+        block = next(b for p in data["pages"] for b in p["blocks"] if b.get("lines"))
+        block["lines"][0]["text"] = text
+        try:
+            read_docproc(data)
+        except DocprocError as exc:
+            assert exc.reason == "invalid_docproc"
+            assert f"block {block['id']}" in str(exc) and code in str(exc), str(exc)
+        else:
+            raise AssertionError(f"a line with {code} must fail the read")
+
+
+def test_tabs_and_ordinary_text_pass_the_xml_check():
+    """Table rows join their cells with a tab, which XML carries: the check leaves them, and lines with letters,
+    U+FFFD (a lost letter) or a soft hyphen, alone."""
+    data = json.loads(_atr_bytes())
+    block = next(b for p in data["pages"] for b in p["blocks"] if b.get("lines"))
+    block["lines"][0]["text"] = "Sonda\tNálezy \ufffd po\u00adkračování"
+    page = read_docproc(data).pages[int(block["id"].split("-")[0][1:])]
+    assert "Sonda\tNálezy \ufffd po\u00adkračování" in [line.text for line in page.lines]
+
+
 def test_the_record_builds_from_it_and_validates(tmp_path):
     run = ParadataLogger(program="ocr-postprocess", config={}, paradata_dir=None)
     built = build_record.build(_atr_bytes(), str(tmp_path), seed=copy.deepcopy(SEED), logger=run)
