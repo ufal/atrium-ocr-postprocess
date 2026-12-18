@@ -80,8 +80,10 @@ def _classify_like_fasttext(texts):
     return out
 
 
-#: Cluster run 7678818 (16 December): CTX200914045 page 28, a plan's title block read by the open ATR.
-PLAN_CELL = "ČISLO PLANU\n945/3"
+#: A plan's title block in a table cell, its line break kept, as cluster run 7678818 (16 December) met one in the
+#: open ATR's output of an AMČR report. The text is not the report's: it is the title block of the plan in
+#: digital-convert's synthetic CTX000000004 (page 7), as the open ATR reads it (`CTX000000004.open-atr-6f2082b`).
+PLAN_CELL = "Sonda II — plán objektů 1-3\nM 1:50"
 
 
 def _table(data):
@@ -89,8 +91,8 @@ def _table(data):
 
 
 def test_the_run_s_plan_cell_is_one_row_line_in_a_grid_and_in_html(tmp_path):
-    """The cell the run stopped on, as a `cellGrid` cell and as an HTML `<td>` (a table without a grid): one row
-    line, its cells joined by a tab, the line break a space; the record builds and every line is scored."""
+    """A cell like the one the run stopped on, as a `cellGrid` cell and as an HTML `<td>` (a table without a grid):
+    one row line, its cells joined by a tab, the line break a space; the record builds and every line is scored."""
     grid = json.loads(_atr_bytes())
     table = _table(grid)
     table["cellGrid"]["rows"][0]["cells"][0]["text"] = PLAN_CELL
@@ -98,12 +100,12 @@ def test_the_run_s_plan_cell_is_one_row_line_in_a_grid_and_in_html(tmp_path):
     table_html = _table(html)
     table_html.pop("cellGrid", None)
     table_html["content"] = (
-        f"<table><tr><td>{PLAN_CELL}</td><td>1 : 200</td></tr><tr><td>Sonda</td><td>2</td></tr></table>"
+        f"<table><tr><td>{PLAN_CELL}</td><td>9. 7. 2024</td></tr><tr><td>Sonda</td><td>II</td></tr></table>"
     )
     for name, data, block in (("grid", grid, table), ("html", html, table_html)):
         page = read_docproc(data).pages[int(block["id"].split("-")[0][1:])]
         rows = [line.text for line in page.lines if line.block == block["id"]]
-        assert any(row.startswith("ČISLO PLANU 945/3\t") for row in rows), (name, rows)
+        assert any(row.startswith("Sonda II — plán objektů 1-3 M 1:50\t") for row in rows), (name, rows)
         assert not any("\n" in row for row in rows), name
         built = build_record.build(
             json.dumps(data).encode("utf-8"),

@@ -283,7 +283,9 @@ curl -X POST "http://localhost:8000/build_record" \
   carry as an integer (a block without one fails the call, 422 `invalid_docproc`). Three blocks move: a figure's
   text (`parent`) comes right after its figure, a caption (`parentBlockId`) next to its figure or table, on the side
   it is on, and footnotes, sidebars and pull quotes (`readingOrderRole`, or a `footnote` block) after the page's body,
-  before its closing footer. A link that names no block of its page, or blocks linked in a cycle, fail the call
+  before its closing footer. The closing footer stays last: a figure `readingOrder` puts after it (digital-convert
+  numbers figures after the text and the footer) is read before it, with its caption. The open ATR's real output on
+  digital-convert's CTX000000004 and CTX000000005 is in `tests/fixtures/docproc/` (`*.open-atr-6f2082b.*`). A link that names no block of its page, or blocks linked in a cycle, fail the call
   (`invalid_docproc`). A docproc 1.1 is validated
   against the vendored draft, its routing must list every page 1..`pageCount` once, and each line's `text_source`
   is its page's route. A block's own `lines[]` are its lines, each with its box and its precision (`bboxPrecision`,

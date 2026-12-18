@@ -11,7 +11,8 @@ Demo documents:
 - CTX000000002 — 4 pages, mixed quality (Noisy/Trash lines, empty tokens)
 - CTX000000003 — 1 page, short/poor (edge cases)
 
-Inputs for the other two methods — same fictional world, new ids so nothing clashes:
+Inputs for the other two methods — same fictional world, new ids so nothing clashes here (digital-convert uses
+CTX000000004 and CTX000000005 for its synthetic PDFs, whose open-ATR output is in `tests/fixtures/docproc/`):
 - JSON/CTX000000015.json — an Azure-style `analyzeResult.pages` OCR export (`--method json-keys`)
 - TEXT/ — one file per text-lines format (`--method text-lines`):
   - CTX000000004.txt — plain text in **cp1250**, two pages split by a form feed, OCR noise on page 2

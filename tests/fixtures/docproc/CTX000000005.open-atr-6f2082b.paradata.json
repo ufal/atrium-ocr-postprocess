@@ -1,0 +1,238 @@
+{
+ "@context": [
+  "https://w3id.org/ro/crate/1.1/context",
+  {
+   "wfrun": "https://w3id.org/ro/terms/workflow-run#"
+  }
+ ],
+ "@graph": [
+  {
+   "@id": "#atr-run",
+   "@type": "CreateAction",
+   "name": "ATR: document layout and text",
+   "agent": {
+    "@id": "#atr-service",
+    "@type": "SoftwareApplication",
+    "name": "aiscr-atr",
+    "softwareVersion": "0.1.0.dev0"
+   },
+   "instrument": [
+    {
+     "@id": "#component-00-page_source",
+     "@type": "SoftwareApplication",
+     "name": "pdfium",
+     "softwareVersion": "pypdfium2 5.15.2, pdfium 159.0.8149.0@sourcebuild-toolchained",
+     "additionalType": "page_source",
+     "license": "BSD-3-Clause",
+     "wfrun:parameters": {
+      "default_image_dpi": 300,
+      "max_image_pixels": 600000000
+     }
+    },
+    {
+     "@id": "#component-01-renderer",
+     "@type": "SoftwareApplication",
+     "name": "pdfium",
+     "softwareVersion": "pypdfium2 5.15.2, pdfium 159.0.8149.0@sourcebuild-toolchained",
+     "additionalType": "renderer",
+     "license": "BSD-3-Clause",
+     "wfrun:parameters": {
+      "grayscale": false
+     }
+    },
+    {
+     "@id": "#component-02-text_layer",
+     "@type": "SoftwareApplication",
+     "name": "pdfium",
+     "softwareVersion": "pypdfium2 5.15.2, pdfium 159.0.8149.0@sourcebuild-toolchained",
+     "additionalType": "text_layer",
+     "license": "BSD-3-Clause"
+    },
+    {
+     "@id": "#component-03-text_layer_judge",
+     "@type": "SoftwareApplication",
+     "name": "rules",
+     "softwareVersion": "0.1.0.dev0",
+     "additionalType": "text_layer_judge",
+     "wfrun:parameters": {
+      "min_chars": 80,
+      "max_bad_char_ratio": 0.05,
+      "ocr_invisible_ratio": 0.8,
+      "ocr_image_coverage": 0.5,
+      "max_mojibake_ratio": 0.02,
+      "max_single_letter_ratio": 0.35,
+      "max_long_word_ratio": 0.08,
+      "long_word_len": 25,
+      "max_implausible_ratio": 0.25,
+      "max_symbol_ratio": 0.2
+     }
+    },
+    {
+     "@id": "#component-04-router",
+     "@type": "SoftwareApplication",
+     "name": "rules",
+     "softwareVersion": "0.1.0.dev0",
+     "additionalType": "router"
+    },
+    {
+     "@id": "#component-05-layout",
+     "@type": "SoftwareApplication",
+     "name": "PP-DocLayoutV3",
+     "softwareVersion": "PaddlePaddle/PP-DocLayoutV3_safetensors@e4f489dc5365 (onnx)",
+     "additionalType": "layout",
+     "license": "Apache-2.0",
+     "wfrun:parameters": {
+      "url": "http://127.0.0.1:59873",
+      "min_confidence": 0.3
+     }
+    },
+    {
+     "@id": "#component-06-layout_refiner",
+     "@type": "SoftwareApplication",
+     "name": "overlaps",
+     "softwareVersion": "0.1.0.dev0",
+     "additionalType": "layout_refiner",
+     "wfrun:parameters": {
+      "contained": 0.85,
+      "merge": 0.25,
+      "min_size_pt": 1.0
+     }
+    },
+    {
+     "@id": "#component-07-reading_order",
+     "@type": "SoftwareApplication",
+     "name": "model",
+     "softwareVersion": "0.1.0.dev0",
+     "additionalType": "reading_order"
+    },
+    {
+     "@id": "#component-08-text_assigner",
+     "@type": "SoftwareApplication",
+     "name": "overlap",
+     "softwareVersion": "0.1.0.dev0",
+     "additionalType": "text_assigner",
+     "wfrun:parameters": {
+      "min_overlap": 0.5
+     }
+    },
+    {
+     "@id": "#component-09-assembler",
+     "@type": "SoftwareApplication",
+     "name": "docproc",
+     "softwareVersion": "0.1.0.dev0",
+     "additionalType": "assembler",
+     "wfrun:parameters": {
+      "contract_version": "1.1"
+     }
+    },
+    {
+     "@id": "#component-10-language",
+     "@type": "SoftwareApplication",
+     "name": "lingua",
+     "softwareVersion": "2.2.0",
+     "additionalType": "language",
+     "license": "Apache-2.0",
+     "wfrun:parameters": {
+      "languages": [
+       "cs",
+       "sk",
+       "de",
+       "en",
+       "la",
+       "pl",
+       "fr"
+      ],
+      "min_confidence": 0.5,
+      "min_letters": 12
+     }
+    },
+    {
+     "@id": "#component-11-recognizer",
+     "@type": "SoftwareApplication",
+     "name": "PaddlePaddle/PaddleOCR-VL-1.6",
+     "softwareVersion": "served",
+     "additionalType": "recognizer",
+     "license": "Apache-2.0",
+     "wfrun:parameters": {
+      "url": "http://127.0.0.1:34247/v1",
+      "prompt": "OCR:",
+      "output_format": "text"
+     }
+    },
+    {
+     "@id": "#component-12-recognizer",
+     "@type": "SoftwareApplication",
+     "name": "PaddlePaddle/PaddleOCR-VL-1.6",
+     "softwareVersion": "served",
+     "additionalType": "recognizer",
+     "license": "Apache-2.0",
+     "wfrun:parameters": {
+      "url": "http://127.0.0.1:34247/v1",
+      "prompt": "Table Recognition:",
+      "output_format": "html"
+     }
+    },
+    {
+     "@id": "#component-13-recognizer",
+     "@type": "SoftwareApplication",
+     "name": "PaddlePaddle/PaddleOCR-VL-1.6",
+     "softwareVersion": "served",
+     "additionalType": "recognizer",
+     "license": "Apache-2.0",
+     "wfrun:parameters": {
+      "url": "http://127.0.0.1:34247/v1",
+      "prompt": "Formula Recognition:",
+      "output_format": "latex"
+     }
+    },
+    {
+     "@id": "#component-14-recognizer",
+     "@type": "SoftwareApplication",
+     "name": "zai-org/GLM-OCR",
+     "softwareVersion": "served",
+     "additionalType": "recognizer",
+     "license": "MIT",
+     "wfrun:parameters": {
+      "url": "http://127.0.0.1:34247/v1",
+      "prompt": "Text Recognition:",
+      "output_format": "text"
+     }
+    }
+   ],
+   "object": [
+    {
+     "@id": "#source",
+     "@type": "File",
+     "name": "CTX000000005.pdf"
+    }
+   ],
+   "result": [
+    {
+     "@id": "#result",
+     "@type": "File",
+     "additionalType": "atr/docproc-json",
+     "encodingFormat": "application/json",
+     "contentSize": 5822,
+     "sha512": "545ba6ac513ab8a6fb295d828581140d46f012644211daa3396d7dedaa21938a161854ad17c603fb7cd1751cef123b7e8cb5075dbfadb116081756b116e3e32c",
+     "conformsTo": "atr/docproc-json 1.1"
+    }
+   ],
+   "actionStatus": "CompletedActionStatus",
+   "startTime": "2026-12-17T21:48:51+00:00",
+   "endTime": "2026-12-17T21:48:57+00:00",
+   "wfrun:summary": {
+    "pages": 4,
+    "routes": {
+     "forced": 4
+    },
+    "forced_pages": {
+     "1": "suspected_ocr_layer",
+     "2": "suspected_ocr_layer",
+     "3": "no_text_layer",
+     "4": "furniture_only"
+    },
+    "recognized_blocks": 14
+   }
+  }
+ ]
+}
