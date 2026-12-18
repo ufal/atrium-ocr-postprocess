@@ -58,7 +58,11 @@ with asks 3 and 13 applied (block `lines[]`, the page verdict); it still does, f
   no block of its page, more than one, or its own block, blocks linked in a cycle, a table whose
   markup gives no row with a cell, and a line that still holds a line break (a producer's `lines[].text`
   with `\\n`), named by page and block before language ID would refuse it (`invalid_docproc`; cluster run
-  7678818 stopped nine records in fastText's "predict processes one line at a time").
+  7678818 stopped nine records in fastText's "predict processes one line at a time"), or a character XML
+  1.0 cannot carry (C0 controls but tab, line feed and carriage return; U+FFFE, U+FFFF), named by page,
+  block and code point: the record feeds TEITOK and ALTO, and cluster run 7696912 stopped two chains in
+  nlp-enrich's TEITOK on PDFium's `\\x01`-`\\x08` that the open ATR kept from a garbled text layer. The
+  text is never changed here.
 * **The page's blocks** are kept too, each with its box, reading order and lines, so that the merge of a
   mixed document (`docproc_merge.py`, H6) can link digital-convert's lines to the ATR's blocks.
 
@@ -529,15 +533,33 @@ def _grid_rows(grid: Any) -> Optional[List[str]]:
     return texts if any(text.strip() for text in texts) else None
 
 
+#: What XML 1.0 cannot carry, even as a character reference: C0 controls but tab, line feed and carriage
+#: return, and the noncharacters U+FFFE and U+FFFF (PDFium's text API writes `\\x02` and U+FFFE for a
+#: hyphen at a line end, and a font without /ToUnicode gives other C0 codes). A set of code points, not a
+#: regex range (CodeQL's py/overly-large-range reads `\\x0e-\\x1f` as suspicious).
+_NOT_XML = frozenset([chr(code) for code in range(0x20) if code not in (0x09, 0x0A, 0x0D)] + ["\ufffe", "\uffff"])
+
+
 def _one_line_each(lines: List[ReadLine], page: int, block_id: str) -> None:
-    """Every read line is one line: a line break left in one fails the build here, naming its page and
-    block, never later in language ID (fastText refuses it; the record's line is a visual line)."""
+    """Every read line is one line of text: a line break left in one fails the build here, naming its page
+    and block, never later in language ID (fastText refuses it; the record's line is a visual line); so does
+    a character XML cannot carry, never later in nlp-enrich's TEITOK or an ALTO export (cluster run
+    7696912: the open ATR kept PDFium's control characters from a garbled text layer). Nothing is replaced:
+    the producer has to read that text again."""
     for line in lines:
         if "\n" in line.text:
             raise DocprocError(
                 "invalid_docproc",
                 f"page {page} block {block_id}: a line holds a line break ({line.text[:60]!r}); "
                 "a record line is one visual line",
+            )
+        found = sorted({char for char in line.text if char in _NOT_XML})
+        if found:
+            codes = ", ".join(f"U+{ord(c):04X}" for c in found)
+            raise DocprocError(
+                "invalid_docproc",
+                f"page {page} block {block_id}: a line holds characters XML cannot carry ({codes}) in "
+                f"{line.text[:60]!r}; a garbled text layer is read again by OCR, not stored",
             )
 
 

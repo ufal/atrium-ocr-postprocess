@@ -114,7 +114,9 @@ no block of its page fails the build (`invalid_docproc`). A
 table without a `cellGrid` gives its rows from its `content`, an HTML table or a pipe table, one line per row with
 its cells joined by a tab, as a grid does; markup that yields no row fails the build. A line break inside a cell
 (the open ATR's grid keeps them) is a space, and a line that still holds one fails the build (`invalid_docproc`, by
-page and block) before scoring, never in fastText. Every line and page is then
+page and block) before scoring, never in fastText. So does a line holding a character XML 1.0 cannot carry (a C0
+control other than tab, line feed and carriage return, or U+FFFE/U+FFFF, such as PDFium's codes from a garbled text
+layer), named by page, block and code point, never later in nlp-enrich's TEITOK. Every line and page is then
 scored with the models of `score_record.py`, and the document passes
 run over the whole record, as in the batch pipeline.
 
